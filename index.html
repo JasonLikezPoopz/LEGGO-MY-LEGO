@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Leggo My Lego — photo to brick builder</title>
+  <meta name="description" content="Take a photo, pick the object, and get a brick mosaic or 3D brick sculpture with a parts list and building instructions.">
+  <link rel="stylesheet" href="css/style.css">
+  <script type="importmap">
+    { "imports": { "three": "./vendor/three.module.min.js", "three/addons/": "./vendor/" } }
+  </script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand"><span class="logo" aria-hidden="true"><i></i><i></i><i></i><i></i></span>Leggo&nbsp;My&nbsp;Lego</div>
+    <nav class="stepper" aria-label="Progress">
+      <button data-goto="photo" class="active"><b>1</b><span>Photo</span></button>
+      <button data-goto="select" disabled><b>2</b><span>Select</span></button>
+      <button data-goto="design" disabled><b>3</b><span>Design</span></button>
+      <button data-goto="build" disabled><b>4</b><span>Build</span></button>
+    </nav>
+  </header>
+
+  <main>
+    <!-- STEP 1: PHOTO -->
+    <section id="step-photo" class="step active">
+      <h1>Turn anything into bricks</h1>
+      <p class="lead">Take a picture, outline the thing you care about, and get a brick model with a parts list and step-by-step instructions.</p>
+      <div class="camera-box" id="cameraBox">
+        <video id="video" playsinline muted></video>
+        <div class="drop-hint" id="dropHint">
+          <div class="big-icon" aria-hidden="true">📷</div>
+          <p>Use your camera, upload a photo, or drop an image here.</p>
+        </div>
+      </div>
+      <div class="actions" id="photoActions">
+        <button class="btn primary" id="btnCamera">Use camera</button>
+        <label class="btn">Upload photo<input type="file" id="fileInput" accept="image/*" hidden></label>
+        <button class="btn ghost" id="btnSample">Try a sample</button>
+      </div>
+      <div class="actions hidden" id="cameraActions">
+        <button class="btn primary shutter" id="btnCapture">Take picture</button>
+        <button class="btn" id="btnFlip">Switch camera</button>
+        <button class="btn ghost" id="btnStopCam">Cancel</button>
+      </div>
+      <p class="err" id="photoErr"></p>
+    </section>
+
+    <!-- STEP 2: SELECT -->
+    <section id="step-select" class="step">
+      <h2>What should be built?</h2>
+      <p class="lead small">Draw around the object with your finger or mouse. The dimmed area will be ignored.</p>
+      <div class="toolbar">
+        <div class="seg" role="radiogroup" aria-label="Selection tool">
+          <button data-tool="lasso" class="on">Lasso</button>
+          <button data-tool="box">Box</button>
+          <button data-tool="all">Whole photo</button>
+        </div>
+        <label class="check"><input type="checkbox" id="bgRemove"> Remove plain background</label>
+        <label class="range hidden" id="bgTolWrap">Tolerance <input type="range" id="bgTol" min="4" max="40" value="14"></label>
+        <button class="btn small ghost" id="btnResetSel">Clear</button>
+      </div>
+      <div class="stage" id="stage">
+        <canvas id="selCanvas"></canvas>
+      </div>
+      <div class="actions end">
+        <button class="btn ghost" data-goto="photo">← New photo</button>
+        <button class="btn primary" id="btnToDesign" disabled>Continue →</button>
+      </div>
+    </section>
+
+    <!-- STEP 3: DESIGN -->
+    <section id="step-design" class="step">
+      <div class="design">
+        <aside class="panel">
+          <div class="seg wide" role="radiogroup" aria-label="Build type">
+            <button data-mode="mosaic" class="on">Pixel portrait</button>
+            <button data-mode="3d">3D sculpture</button>
+          </div>
+
+          <div data-for="mosaic">
+            <h3>Size (studs)</h3>
+            <div class="row">
+              <label class="num">Width <input type="number" id="mWidth" min="4" max="128" value="32"></label>
+              <span class="x">×</span>
+              <label class="num">Height <input type="number" id="mHeight" min="4" max="128" value="32"></label>
+            </div>
+            <div class="chips" id="sizePresets">
+              <button data-size="16">16</button><button data-size="32">32</button><button data-size="48">48</button><button data-size="64">64</button><button data-size="96">96</button>
+            </div>
+            <label class="check"><input type="checkbox" id="mLock" checked> Keep object proportions</label>
+            <label class="field">Framing
+              <select id="mFit"><option value="contain">Fit whole object</option><option value="cover">Fill the frame (crop)</option></select>
+            </label>
+            <label class="field">Pieces
+              <select id="mKind"><option value="plate">Plates (studs on top)</option><option value="tile">Tiles (smooth)</option><option value="round">Round 1×1 plates</option></select>
+            </label>
+            <label class="check"><input type="checkbox" id="mOptimize" checked> Combine into bigger pieces</label>
+            <label class="field">Background
+              <select id="mBg"></select>
+            </label>
+            <label class="field">Instruction section size
+              <select id="mSection"><option value="8">8×8 studs</option><option value="16" selected>16×16 studs</option></select>
+            </label>
+          </div>
+
+          <div data-for="3d" class="hidden">
+            <h3>Size</h3>
+            <label class="range block">Width <output id="tWidthOut">20</output> studs
+              <input type="range" id="tWidth" min="6" max="48" value="20"></label>
+            <label class="field">Depth shape
+              <select id="tStyle"><option value="round">Rounded (inflated)</option><option value="flat">Flat (extruded)</option></select>
+            </label>
+            <label class="range block" id="tDepthWrap">Roundness <output id="tDepthOut">0.8</output>
+              <input type="range" id="tDepth" min="0.2" max="1.5" step="0.1" value="0.8"></label>
+            <label class="range block hidden" id="tThickWrap">Thickness <output id="tThickOut">2</output> studs
+              <input type="range" id="tThick" min="1" max="8" value="2"></label>
+            <label class="field">Hidden inside bricks
+              <select id="tInterior"><option value="gray">Any colour (fewer, bigger bricks)</option><option value="match">Match outside colour</option></select>
+            </label>
+            <label class="check"><input type="checkbox" id="tBase" checked> Add a base plate</label>
+          </div>
+
+          <h3>Colours</h3>
+          <label class="range block">Max colours <output id="cMaxOut">All</output>
+            <input type="range" id="cMax" min="2" max="41" value="41"></label>
+          <label class="check" data-for="mosaic"><input type="checkbox" id="cDither"> Dithering (smoother gradients)</label>
+          <label class="range block">Brightness <output id="aBOut">0</output><input type="range" id="aB" min="-60" max="60" value="0"></label>
+          <label class="range block">Contrast <output id="aCOut">0</output><input type="range" id="aC" min="-60" max="60" value="0"></label>
+          <label class="range block">Saturation <output id="aSOut">0</output><input type="range" id="aS" min="-80" max="80" value="0"></label>
+          <details>
+            <summary>Available colours</summary>
+            <div class="palette" id="paletteChips"></div>
+            <div class="row"><button class="btn small ghost" id="palAll">All</button><button class="btn small ghost" id="palNone">None</button></div>
+          </details>
+        </aside>
+
+        <div class="preview">
+          <div class="preview-head">
+            <div class="stats" id="stats">—</div>
+            <div class="seg small hidden" id="cmpToggle"><button data-cmp="model" class="on">Bricks</button><button data-cmp="photo">Photo</button></div>
+          </div>
+          <div class="preview-body" id="previewBody">
+            <canvas id="mosaicCanvas"></canvas>
+            <div id="viewer3d" class="viewer hidden"></div>
+            <canvas id="cutoutCanvas" class="hidden"></canvas>
+            <div class="busy hidden" id="busy">Building…</div>
+          </div>
+          <p class="warn hidden" id="warn3d"></p>
+          <div class="actions end">
+            <button class="btn ghost" data-goto="select">← Change selection</button>
+            <button class="btn primary" id="btnToBuild">Parts &amp; instructions →</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- STEP 4: BUILD -->
+    <section id="step-build" class="step">
+      <div class="tabs" role="tablist">
+        <button data-tab="parts" class="on">Parts list</button>
+        <button data-tab="steps">Instructions</button>
+      </div>
+
+      <div class="tab" id="tab-parts">
+        <div class="summary" id="partsSummary"></div>
+        <div class="actions">
+          <button class="btn" id="btnCsv">Download CSV</button>
+          <button class="btn" id="btnXml">BrickLink wanted list (XML)</button>
+          <button class="btn primary" id="btnPrint">Print / save PDF</button>
+        </div>
+        <div class="table-wrap"><table class="parts" id="partsTable"></table></div>
+        <p class="fine">Colour names and part numbers follow BrickLink conventions. Not every part exists in every colour — check availability before ordering.</p>
+      </div>
+
+      <div class="tab hidden" id="tab-steps">
+        <div class="stepnav">
+          <button class="btn small" id="stepPrev" aria-label="Previous step">◀</button>
+          <input type="range" id="stepSlider" min="0" max="0" value="0" aria-label="Step">
+          <button class="btn small" id="stepNext" aria-label="Next step">▶</button>
+          <span class="stepnum" id="stepNum"></span>
+        </div>
+        <div class="stepview">
+          <div class="overview">
+            <h4 id="overviewTitle">Progress</h4>
+            <div class="ov-body" id="ovBody">
+              <canvas id="ovCanvas"></canvas>
+              <div id="ov3d" class="viewer hidden"></div>
+            </div>
+          </div>
+          <div class="detail">
+            <h4 id="stepTitle"></h4>
+            <canvas id="stepCanvas"></canvas>
+            <p class="fine" id="stepHint"></p>
+            <ul class="steplist" id="stepParts"></ul>
+          </div>
+        </div>
+      </div>
+      <div class="actions end">
+        <button class="btn ghost" data-goto="design">← Back to design</button>
+      </div>
+    </section>
+  </main>
+
+  <div id="printArea" class="print-only"></div>
+
+  <footer class="foot">Runs entirely in your browser — photos never leave your device. Not affiliated with or endorsed by the LEGO Group.</footer>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
