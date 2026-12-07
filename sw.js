@@ -1,7 +1,7 @@
 // Offline support: cache the app shell, serve it cache-first and refresh it
 // in the background. The smart-select model is cached the first time it is
 // used (not pre-downloaded). Bump VERSION when files change to force a clean update.
-const VERSION = 'leggo-v3';
+const VERSION = 'leggo-v4';
 const FILES = [
   './', 'index.html', 'manifest.webmanifest', 'css/style.css',
   'js/app.js', 'js/colors.js', 'js/imaging.js', 'js/model3d.js', 'js/mosaic.js',

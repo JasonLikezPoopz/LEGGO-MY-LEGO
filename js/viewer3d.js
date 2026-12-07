@@ -91,9 +91,10 @@ export class BrickViewer {
     this.stepGroups = model.steps.map(() => new THREE.Group());
     this.stepGroups.forEach(g => this.group.add(g));
     const hasBase = model.steps[0] && model.steps[0].layer === -1;
-    const yOf = layer => (layer < 0 ? 0 : (hasBase ? PLATE_H : 0) + layer * BRICK_H);
+    const LH = model.layerH || BRICK_H;
+    const yOf = layer => (layer < 0 ? 0 : (hasBase ? PLATE_H : 0) + layer * LH);
     for (const b of model.bricks) {
-      const h = b.layer < 0 ? PLATE_H : BRICK_H;
+      const h = b.layer < 0 ? PLATE_H : LH;
       const mesh = new THREE.Mesh(this.geometry(b.dx, b.dz, h), this.material(b.color, false));
       mesh.position.set(b.x, yOf(b.layer), b.z);
       mesh.userData.color = b.color;

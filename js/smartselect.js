@@ -53,11 +53,17 @@ export async function segmentAt(canvas, x, y) {
   if (result.close) result.close();
   const out = new Uint8Array(W * H);
   if (!best) return out;
+  // bilinear upsampling of the confidence gives smooth outlines instead of
+  // the blocky stair-steps of nearest-neighbour scaling
   for (let j = 0; j < H; j++) {
-    const sy = Math.min(mh - 1, Math.floor((j / H) * mh));
+    const fy = Math.max(0, Math.min(mh - 1, ((j + 0.5) / H) * mh - 0.5));
+    const y0 = Math.floor(fy), y1 = Math.min(mh - 1, y0 + 1), ty = fy - y0;
     for (let i = 0; i < W; i++) {
-      const sx = Math.min(mw - 1, Math.floor((i / W) * mw));
-      out[j * W + i] = best[sy * mw + sx] > 0.5 ? 1 : 0;
+      const fx = Math.max(0, Math.min(mw - 1, ((i + 0.5) / W) * mw - 0.5));
+      const x0 = Math.floor(fx), x1 = Math.min(mw - 1, x0 + 1), tx = fx - x0;
+      const top = best[y0 * mw + x0] * (1 - tx) + best[y0 * mw + x1] * tx;
+      const bot = best[y1 * mw + x0] * (1 - tx) + best[y1 * mw + x1] * tx;
+      out[j * W + i] = top * (1 - ty) + bot * ty > 0.5 ? 1 : 0;
     }
   }
   return out;

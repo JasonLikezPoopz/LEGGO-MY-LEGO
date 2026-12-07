@@ -138,14 +138,26 @@
             <label class="range block hidden" id="tThickWrap">Thickness <output id="tThickOut">2</output> studs
               <input type="range" id="tThick" min="1" max="8" value="2"></label>
             </div>
+            <label class="range block">Smoothing <output id="tSmoothOut">1</output>
+              <input type="range" id="tSmooth" min="0" max="3" value="1"></label>
+            <label class="check"><input type="checkbox" id="tFine"> Fine detail: build with thin plates (3× smoother curves, more pieces)</label>
             <label class="field">Hidden inside bricks
               <select id="tInterior"><option value="gray">Any colour (fewer, bigger bricks)</option><option value="match">Match outside colour</option></select>
             </label>
             <label class="check"><input type="checkbox" id="tBase" checked> Add a base plate</label>
 
             <h3>Extra angles <span class="opt">optional</span></h3>
-            <p class="fine">One photo only shows the front, so the depth is a guess. Add a side and/or top photo of the same object to get its real 3D shape.</p>
+            <p class="fine">One photo only shows the front. Add a back photo for the rear colours, and a side and/or top photo to get the real 3D shape instead of a guess.</p>
             <div class="views">
+              <div class="view-slot" data-view="back">
+                <div class="thumb" aria-hidden="true">↺</div>
+                <div class="vtext"><b>Back view</b><span>Photo of the object from behind</span></div>
+                <div class="vbtns">
+                  <label class="btn small">Add<input type="file" accept="image/*" hidden data-view-input="back"></label>
+                  <button class="btn small ghost hidden" data-view-flip="back" title="Use if the back colours end up on the wrong side">Flip</button>
+                  <button class="btn small ghost hidden" data-view-remove="back" aria-label="Remove back view">✕</button>
+                </div>
+              </div>
               <div class="view-slot" data-view="side">
                 <div class="thumb" aria-hidden="true">⟷</div>
                 <div class="vtext"><b>Side view</b><span>Photo of the object's right-hand side</span></div>

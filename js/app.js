@@ -21,7 +21,7 @@ const state = {
   history: [],        // previous base masks, for undo
   editing: 'front',   // which photo the select step is working on
   front: null,        // stashed front selection while editing another view
-  views: { side: null, top: null },
+  views: { side: null, top: null, back: null },
   mode: 'mosaic',
   allowed: new Set(PALETTE.map(c => c.id)),
   model: null,
@@ -115,7 +115,7 @@ function loadFile(file, onLoad = setPhoto) {
 }
 
 function setPhoto(canvas) {
-  state.views = { side: null, top: null };
+  state.views = { side: null, top: null, back: null };
   renderViewSlots();
   startSelection(canvas);
   $$('.stepper button').forEach(b => { if (b.dataset.goto !== 'photo') b.disabled = true; });
@@ -136,7 +136,7 @@ function startSelection(canvas) {
 }
 
 /* ---------------- extra angles for 3D ---------------- */
-const VIEW_LABEL = { side: 'side view', top: 'top view' };
+const VIEW_LABEL = { side: 'side view', top: 'top view', back: 'back view' };
 function beginViewEdit(view, canvas) {
   state.front = { photo: state.photo, baseMask: state.baseMask, mask: state.mask, bounds: state.bounds, bg: $('#bgRemove').checked };
   state.editing = view;
@@ -169,7 +169,7 @@ function finishViewEdit() {
   go('design');
 }
 function renderViewSlots() {
-  for (const view of ['side', 'top']) {
+  for (const view of ['back', 'side', 'top']) {
     const slot = document.querySelector(`.view-slot[data-view="${view}"]`);
     const v = state.views[view];
     slot.classList.toggle('has', !!v);
@@ -481,7 +481,7 @@ $$('#sizePresets button').forEach(b => (b.onclick = () => {
   scheduleBuild();
 }));
 
-const outputs = [['#tWidth', '#tWidthOut'], ['#tDepth', '#tDepthOut'], ['#tThick', '#tThickOut'], ['#aB', '#aBOut'], ['#aC', '#aCOut'], ['#aS', '#aSOut'], ['#cMax', '#cMaxOut']];
+const outputs = [['#tSmooth', '#tSmoothOut'], ['#tWidth', '#tWidthOut'], ['#tDepth', '#tDepthOut'], ['#tThick', '#tThickOut'], ['#aB', '#aBOut'], ['#aC', '#aCOut'], ['#aS', '#aSOut'], ['#cMax', '#cMaxOut']];
 function syncOutputs() {
   for (const [i, o] of outputs) $(o).textContent = $(i).value;
   if (+$('#cMax').value >= PALETTE.length) $('#cMaxOut').textContent = 'All';
@@ -548,7 +548,8 @@ async function runBuild() {
         width: +$('#tWidth').value, style: $('#tStyle').value, depth: +$('#tDepth').value,
         thickness: +$('#tThick').value, interior: $('#tInterior').value, base: $('#tBase').checked,
         baseColor: PALETTE.findIndex(c => c.name === 'Dark Bluish Gray'),
-        side: state.views.side, top: state.views.top, roundHull: $('#tRoundHull').checked,
+        side: state.views.side, top: state.views.top, back: state.views.back, roundHull: $('#tRoundHull').checked,
+        smooth: +$('#tSmooth').value, fine: $('#tFine').checked,
       };
       state.model = build3D(state.photo, state.mask, state.bounds, opts);
       const v = await getViewer('main');
@@ -576,7 +577,7 @@ function renderStats() {
   const m = state.model;
   const pieces = m.bom.reduce((s, e) => s + e.qty, 0);
   const colors = new Set(m.bom.map(e => e.color)).size;
-  const size = m.type === 'mosaic' ? `${m.w}×${m.h} studs` : `${m.W}×${m.D} studs, ${m.L} bricks tall`;
+  const size = m.type === 'mosaic' ? `${m.w}×${m.h} studs` : `${m.W}×${m.D} studs, ${m.L} ${m.layerH < 1 ? 'plates' : 'bricks'} tall`;
   $('#stats').textContent = `${size} · ${pieces.toLocaleString()} pieces · ${colors} colours · ${m.steps.length} steps`;
   $('#cmpToggle').classList.remove('hidden');
 }
@@ -643,7 +644,7 @@ function renderParts() {
     [m.steps.length, 'steps'],
   ];
   if (m.type === 'mosaic') cards.unshift([`${m.w}×${m.h}`, 'studs']);
-  else cards.unshift([`${m.W}×${m.D}×${m.L}`, 'W × D × H (bricks)']);
+  else cards.unshift([`${m.W}×${m.D}×${m.L}`, `W × D × H (${m.layerH < 1 ? 'plates' : 'bricks'})`]);
   $('#partsSummary').innerHTML = cards.map(([b, s]) => `<div class="card"><b>${b}</b><span>${s}</span></div>`).join('');
 
   const t = $('#partsTable');

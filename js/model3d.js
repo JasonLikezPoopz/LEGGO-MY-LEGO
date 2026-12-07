@@ -15,17 +15,16 @@ export const PLATE_H = 0.4;
 //         baseColor, allowed, maxColors, brightness, contrast, saturation }
 export function build3D(canvas, mask, bounds, opts) {
   const W = opts.width;
-  const H = Math.max(1, Math.round((bounds.h / bounds.w) * W / BRICK_H));
-  const { rgb, alpha } = resampleRegion(canvas, mask, bounds, W, H, { fit: 'stretch', cellAspect: BRICK_H });
-  adjust(rgb, opts);
-  const present = new Uint8Array(W * H);
-  for (let i = 0; i < present.length; i++) present[i] = alpha[i] >= 0.5 ? 1 : 0;
-  const colors = despeckle(quantize(rgb, present, W, H, opts.allowed, { maxColors: opts.maxColors }), W, H);
+  const smooth = opts.smooth ?? 1;
+  // layer height: standard bricks, or plates for 3x finer vertical detail
+  const LH = opts.fine ? PLATE_H : BRICK_H;
+  const H = Math.max(1, Math.round((bounds.h / bounds.w) * W / LH));
+  const { present, colors } = viewToGrid({ canvas, mask, bounds }, W, H, LH, opts, smooth);
 
   const L = H;
   let D, vox;
   if (opts.side || opts.top) {
-    ({ D, vox } = carveFromViews(W, H, present, colors, opts));
+    ({ D, vox } = carveFromViews(W, H, present, colors, opts, LH, smooth));
   } else {
     // half-thickness of the object at each front cell
     const half = new Float32Array(W * H);
@@ -33,16 +32,16 @@ export function build3D(canvas, mask, bounds, opts) {
       D = Math.max(1, opts.thickness);
       for (let i = 0; i < half.length; i++) half[i] = present[i] ? D : 0;
     } else {
-      const dist = distanceToEdge(present, W, H);
+      const dist = distanceToEdge(present, W, H, LH);
       // union of inscribed spheres
       const cells = [];
       for (let i = 0; i < W * H; i++) if (present[i]) cells.push(i);
       for (const p of cells) {
-        const px = p % W, py = Math.floor(p / W) * BRICK_H;
+        const px = p % W, py = Math.floor(p / W) * LH;
         let best = 0;
         for (const q of cells) {
           const r = dist[q] - 0.3;
-          const dx = q % W - px, dy = Math.floor(q / W) * BRICK_H - py;
+          const dx = q % W - px, dy = Math.floor(q / W) * LH - py;
           const d2 = r * r - dx * dx - dy * dy;
           if (d2 > best * best) best = Math.sqrt(d2);
         }
@@ -71,6 +70,9 @@ export function build3D(canvas, mask, bounds, opts) {
       }
     }
   }
+
+  if (smooth > 0) smoothVolume(vox, W, H, D, LH, present, smooth);
+  if (opts.back) paintBack(vox, W, H, D, LH, opts, smooth);
 
   // hidden interior voxels can use any colour
   const at = (l, z, x) => (l < 0 || l >= L || z < 0 || z >= D || x < 0 || x >= W ? -1 : vox[(l * D + z) * W + x]);
@@ -116,7 +118,7 @@ export function build3D(canvas, mask, bounds, opts) {
   const layerBricks = [];
   const packLayer = l => {
     const grid = vox.subarray(l * D * W, (l + 1) * D * W);
-    layerBricks[l] = packGrid(grid, W, D, 'brick', { prefer: l % 2 ? 'y' : 'x', preplaced: forced[l] }).map(p => toBrick(p, l));
+    layerBricks[l] = packGrid(grid, W, D, opts.fine ? 'plate' : 'brick', { prefer: l % 2 ? 'y' : 'x', preplaced: forced[l], maxWidth: opts.fine ? 2 : 99 }).map(p => toBrick(p, l));
   };
   for (let l = 0; l < L; l++) packLayer(l);
   const baseBricks = bricks.slice();
@@ -169,7 +171,7 @@ export function build3D(canvas, mask, bounds, opts) {
   const gridW = maxX - minX, gridD = maxZ - minZ;
 
   return {
-    type: '3d', W: gridW, D: gridD, L, bricks, steps,
+    type: '3d', W: gridW, D: gridD, L, layerH: LH, bricks, steps,
     bom: billOfMaterials(bricks),
     looseGroups: groups,
   };
@@ -184,20 +186,16 @@ function toBrick(p, layer) {
 // colour from the photo that looks at them.
 // Side photo: taken from the object's right; its left edge is the front.
 // Top photo: taken from above while standing in front; its bottom is the front.
-function carveFromViews(W, H, present, frontColors, opts) {
+function carveFromViews(W, H, present, frontColors, opts, LH, smooth) {
   const viewGrid = (view, gw, gh, cellAspect) => {
-    const { rgb, alpha } = resampleRegion(view.canvas, view.mask, view.bounds, gw, gh, { fit: 'stretch', cellAspect });
-    adjust(rgb, opts);
-    const pres = new Uint8Array(gw * gh);
-    for (let i = 0; i < pres.length; i++) pres[i] = alpha[i] >= 0.5 ? 1 : 0;
-    const cols = despeckle(quantize(rgb, pres, gw, gh, opts.allowed, { maxColors: opts.maxColors }), gw, gh);
-    return { pres, cols };
+    const g = viewToGrid(view, gw, gh, cellAspect, opts, smooth);
+    return { pres: g.present, cols: g.colors };
   };
   let D;
-  if (opts.side) D = Math.max(1, Math.round((opts.side.bounds.w / opts.side.bounds.h) * H * BRICK_H));
+  if (opts.side) D = Math.max(1, Math.round((opts.side.bounds.w / opts.side.bounds.h) * H * LH));
   else D = Math.max(1, Math.round((opts.top.bounds.h / opts.top.bounds.w) * W));
   D = Math.min(D, 64);
-  const side = opts.side && viewGrid(opts.side, D, H, BRICK_H);
+  const side = opts.side && viewGrid(opts.side, D, H, LH);
   const top = opts.top && viewGrid(opts.top, W, D, 1);
   // index helpers: side column for depth z, top row for depth z
   const sideCol = z => (opts.side.flip ? z : D - 1 - z);
@@ -258,6 +256,144 @@ function carveFromViews(W, H, present, frontColors, opts) {
   return { D, vox };
 }
 
+// Resample one photo's selection to a grid: smoothed outline + colours.
+function viewToGrid(view, gw, gh, cellAspect, opts, smooth) {
+  const { rgb, alpha } = resampleRegion(view.canvas, view.mask, view.bounds, gw, gh, { fit: 'stretch', cellAspect });
+  adjust(rgb, opts);
+  // soften the outline: blur the coverage a little, then threshold
+  let a = alpha;
+  for (let k = 0; k < smooth; k++) a = blur2D(a, gw, gh);
+  const present = new Uint8Array(gw * gh);
+  for (let i = 0; i < present.length; i++) present[i] = a[i] >= 0.5 ? 1 : 0;
+  // the blur may only trim one-stud spikes: anything that was in the
+  // selection and is connected on 2+ sides (thin stems, legs) stays
+  for (let i = 0; i < present.length; i++) {
+    if (present[i] || alpha[i] < 0.5) continue;
+    const x = i % gw, y = (i / gw) | 0;
+    let nb = 0;
+    if (x > 0 && alpha[i - 1] >= 0.5) nb++;
+    if (x < gw - 1 && alpha[i + 1] >= 0.5) nb++;
+    if (y > 0 && alpha[i - gw] >= 0.5) nb++;
+    if (y < gh - 1 && alpha[i + gw] >= 0.5) nb++;
+    if (nb >= 2) present[i] = 1;
+  }
+  // colour for newly-included cells: average of covered neighbours
+  for (let i = 0; i < present.length; i++) {
+    if (!present[i] || alpha[i] > 0) continue;
+    const x = i % gw, y = (i / gw) | 0;
+    let r = 0, g = 0, b = 0, n = 0;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+      const xx = x + dx, yy = y + dy;
+      if (xx < 0 || yy < 0 || xx >= gw || yy >= gh) continue;
+      const j = yy * gw + xx;
+      if (alpha[j] > 0) { r += rgb[j * 3]; g += rgb[j * 3 + 1]; b += rgb[j * 3 + 2]; n++; }
+    }
+    if (n) { rgb[i * 3] = r / n; rgb[i * 3 + 1] = g / n; rgb[i * 3 + 2] = b / n; }
+  }
+  let colors = quantize(rgb, present, gw, gh, opts.allowed, { maxColors: opts.maxColors });
+  for (let k = 0; k < 1 + smooth; k++) colors = despeckle(colors, gw, gh);
+  return { present, colors };
+}
+
+function blur2D(a, w, h) {
+  const t = new Float32Array(a.length), o = new Float32Array(a.length);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = y * w + x;
+    t[i] = (a[i] * 2 + (x > 0 ? a[i - 1] : 0) + (x < w - 1 ? a[i + 1] : 0)) / 4;
+  }
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = y * w + x;
+    o[i] = (t[i] * 2 + (y > 0 ? t[i - w] : 0) + (y < h - 1 ? t[i + w] : 0)) / 4;
+  }
+  return o;
+}
+
+// Smooth the solid shape in 3D: blur the occupancy and re-threshold. This
+// rounds off stair-steps and removes one-brick bumps and dents. Columns the
+// front photo says are part of the object always keep at least their
+// original bricks, so thin parts (stems, legs) survive.
+function smoothVolume(vox, W, H, D, LH, present, passes) {
+  const n = vox.length;
+  let f = new Float32Array(n);
+  for (let i = 0; i < n; i++) f[i] = vox[i] >= 0 ? 1 : 0;
+  const idx = (l, z, x) => (l * D + z) * W + x;
+  // vertical neighbours are LH apart; weight them so the blur is ~isotropic
+  const wy = Math.min(1, 1 / (LH * LH));
+  const plane = D * W;
+  for (let p = 0; p < passes; p++) {
+    const g = new Float32Array(n);
+    for (let l = 0; l < H; l++) for (let z = 0; z < D; z++) for (let x = 0; x < W; x++) {
+      const i = idx(l, z, x);
+      // outside the grid counts as empty
+      let s = f[i] * 2;
+      if (x > 0) s += f[i - 1];
+      if (x < W - 1) s += f[i + 1];
+      if (z > 0) s += f[i - W];
+      if (z < D - 1) s += f[i + W];
+      if (l > 0) s += f[i - plane] * wy;
+      if (l < H - 1) s += f[i + plane] * wy;
+      g[i] = s / (6 + 2 * wy);
+    }
+    f = g;
+  }
+  const orig = vox.slice();
+  for (let l = 0; l < H; l++) {
+    const gy = H - 1 - l;
+    for (let x = 0; x < W; x++) {
+      let any = false;
+      for (let z = 0; z < D; z++) {
+        const i = idx(l, z, x);
+        const keep = f[i] >= 0.5 && present[gy * W + x];
+        if (keep && orig[i] < 0) {
+          // newly filled: borrow the colour of a filled neighbour
+          let c = -1;
+          for (const j of [i - 1, i + 1, i - W, i + W]) if (j >= 0 && j < n && orig[j] >= 0) { c = orig[j]; break; }
+          if (c < 0) c = nearestInColumn(orig, l, x, z, W, D);
+          vox[i] = c;
+        } else if (!keep) vox[i] = -1;
+        if (vox[i] >= 0) any = true;
+      }
+      // never lose a whole column the photo says is there
+      if (!any) for (let z = 0; z < D; z++) vox[idx(l, z, x)] = orig[idx(l, z, x)];
+    }
+  }
+}
+
+function nearestInColumn(v, l, x, z, W, D) {
+  for (let d = 1; d < D; d++) {
+    for (const zz of [z - d, z + d]) if (zz >= 0 && zz < D && v[(l * D + zz) * W + x] >= 0) return v[(l * D + zz) * W + x];
+  }
+  return -1;
+}
+
+// Colour the back of the model from a photo of the object's rear. Seen from
+// behind, left and right are swapped, so the photo is mirrored to line up.
+function paintBack(vox, W, H, D, LH, opts, smooth) {
+  const { present, colors } = viewToGrid(opts.back, W, H, LH, opts, smooth);
+  const col = x => (opts.back.flip ? x : W - 1 - x);
+  for (let l = 0; l < H; l++) {
+    const gy = H - 1 - l;
+    for (let x = 0; x < W; x++) {
+      const k = gy * W + col(x);
+      if (!present[k] || colors[k] < 0) continue;
+      // the rear half of the column's visible surface takes the back colour
+      // (side faces too, unless a side photo already coloured them)
+      let zmin = -1, zmax = -1;
+      for (let z = 0; z < D; z++) if (vox[(l * D + z) * W + x] >= 0) { if (zmin < 0) zmin = z; zmax = z; }
+      if (zmin < 0 || zmin === zmax) continue;
+      const mid = (zmin + zmax) / 2;
+      for (let z = zmin; z < mid; z++) {
+        const i = (l * D + z) * W + x;
+        if (vox[i] < 0) continue;
+        const behindEmpty = z === 0 || vox[i - W] < 0;
+        const sideOpen = x === 0 || x === W - 1 || vox[i - 1] < 0 || vox[i + 1] < 0 ||
+          l === H - 1 || l === 0 || vox[i + D * W] < 0 || vox[i - D * W] < 0;
+        if (behindEmpty || (sideOpen && !opts.side)) vox[i] = colors[k];
+      }
+    }
+  }
+}
+
 // Smallest single plate (any orientation) covering w x d studs.
 function smallestPlate(w, d) {
   let best = null;
@@ -271,7 +407,7 @@ function smallestPlate(w, d) {
 
 // Euclidean distance (in stud units, rows are BRICK_H tall) from each present
 // cell to the nearest empty cell or the outside of the grid.
-function distanceToEdge(present, W, H) {
+function distanceToEdge(present, W, H, LH) {
   const empties = [];
   for (let y = -1; y <= H; y++) for (let x = -1; x <= W; x++) {
     const inGrid = x >= 0 && y >= 0 && x < W && y < H;
@@ -282,13 +418,13 @@ function distanceToEdge(present, W, H) {
       const xx = x + dx, yy = y + dy;
       if (xx >= 0 && yy >= 0 && xx < W && yy < H && present[yy * W + xx]) { near = true; break; }
     }
-    if (near) empties.push([x, y * BRICK_H]);
+    if (near) empties.push([x, y * LH]);
   }
   const dist = new Float32Array(W * H);
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
     if (!present[y * W + x]) continue;
     let best = Infinity;
-    const py = y * BRICK_H;
+    const py = y * LH;
     for (const [ex, ey] of empties) {
       const d = (ex - x) ** 2 + (ey - py) ** 2;
       if (d < best) best = d;
