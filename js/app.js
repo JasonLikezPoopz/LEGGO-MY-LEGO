@@ -306,6 +306,13 @@ $$('#step-design input, #step-design select').forEach(el => {
 });
 syncOutputs();
 
+// largest drawing size that fits the preview (short on phones: preview is sticky)
+function previewMax() {
+  const w = $('#previewBody').clientWidth - 16;
+  const phone = window.matchMedia('(max-width: 860px)').matches;
+  return Math.max(120, Math.min(720, w, phone ? window.innerHeight * 0.32 - 8 : 720));
+}
+
 let buildTimer = null;
 function scheduleBuild(delay = 250) {
   if (!state.bounds) return;
@@ -343,7 +350,7 @@ async function runBuild() {
         background: +$('#mBg').value, dither: $('#cDither').checked, section: +$('#mSection').value,
       };
       state.model = buildMosaic(state.photo, state.mask, state.bounds, opts);
-      drawMosaic($('#mosaicCanvas'), state.model, { maxPx: Math.min(720, $('#previewBody').clientWidth - 16) });
+      drawMosaic($('#mosaicCanvas'), state.model, { maxPx: previewMax() });
       $('#warn3d').classList.add('hidden');
     } else {
       const opts = {
@@ -518,7 +525,19 @@ document.addEventListener('keydown', e => {
 });
 
 /* ---------------- exports ---------------- */
-function download(name, text, type) {
+const isStandalone = () => window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const isIOS = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+
+async function download(name, text, type) {
+  // On iPhone (especially as a Home Screen app) the share sheet is the
+  // reliable way to save or send a file.
+  if (isIOS() && navigator.canShare) {
+    const file = new File([text], name, { type });
+    if (navigator.canShare({ files: [file] })) {
+      try { await navigator.share({ files: [file], title: name }); return; }
+      catch (err) { if (err.name === 'AbortError') return; }
+    }
+  }
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([text], { type }));
   a.download = name;
@@ -568,8 +587,32 @@ $('#btnPrint').onclick = async () => {
 
 window.addEventListener('resize', () => {
   if ($('#step-design').classList.contains('active') && state.model?.type === 'mosaic')
-    drawMosaic($('#mosaicCanvas'), state.model, { maxPx: Math.min(720, $('#previewBody').clientWidth - 16) });
+    drawMosaic($('#mosaicCanvas'), state.model, { maxPx: previewMax() });
 });
+
+// swipe on the step drawing to move between steps
+let swipeX = null, swipeY = 0;
+$('#stepCanvas').addEventListener('touchstart', e => { swipeX = e.touches[0].clientX; swipeY = e.touches[0].clientY; }, { passive: true });
+$('#stepCanvas').addEventListener('touchend', e => {
+  if (swipeX === null) return;
+  const dx = e.changedTouches[0].clientX - swipeX, dy = e.changedTouches[0].clientY - swipeY;
+  swipeX = null;
+  if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5) (dx < 0 ? $('#stepNext') : $('#stepPrev')).click();
+});
+
+/* ---------------- install as an app ---------------- */
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+  navigator.serviceWorker.register('sw.js').catch(err => console.warn('service worker:', err));
+}
+try {
+  if (isIOS() && !isStandalone() && !localStorage.getItem('leggo-install-tip')) {
+    setTimeout(() => $('#installTip').classList.remove('hidden'), 1500);
+  }
+} catch { /* storage unavailable */ }
+$('#installClose').onclick = () => {
+  $('#installTip').classList.add('hidden');
+  try { localStorage.setItem('leggo-install-tip', '1'); } catch { /* ignore */ }
+};
 
 // expose for debugging / tests
 window.__leggo = { state, go };

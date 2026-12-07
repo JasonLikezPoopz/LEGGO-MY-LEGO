@@ -22,6 +22,18 @@ python3 -m http.server 8000
 
 Live camera access only works on `https://` or `localhost`. To use it on your phone, host the folder on GitHub Pages (Settings → Pages → deploy from branch, root folder) or any other static host. On plain http, *Use camera* falls back to your phone's photo picker.
 
+## Install it on your iPhone
+
+The app is a Progressive Web App: it can be added to your Home Screen, opens full-screen without Safari's toolbars, and works offline after the first visit.
+
+1. Host it on **https**. The easiest way is GitHub Pages: in the repository go to **Settings → Pages**, set *Source* to **Deploy from a branch**, then pick branch `claude/blissful-darwin-649m8s` and folder `/ (root)`, and save. After a minute or two the site is live at `https://<your-username>.github.io/leggo-my-lego/`.
+2. Open that address in **Safari** on your iPhone.
+3. Tap the **Share** button, then **Add to Home Screen**, then **Add**. The app shows a reminder of these steps the first time you visit.
+
+On phones the preview stays pinned at the top while you change settings, the main buttons sit in a bar at the bottom, and the instructions have large back/next buttons. You can also swipe across a step's plan to change steps. Downloads (CSV, BrickLink XML) open the iPhone share sheet, so you can save them to Files or send them.
+
+After changing any app files, bump `VERSION` in `sw.js` so installed copies pick up the update.
+
 ## Code layout
 
 | File | Purpose |
@@ -34,5 +46,6 @@ Live camera access only works on `https://` or `localhost`. To use it on your ph
 | `js/model3d.js` | 3D builder: inflation, voxels, brick layers, connectivity repair |
 | `js/render2d.js` | Mosaic and layer-plan drawings |
 | `js/viewer3d.js` | Three.js brick viewer |
+| `sw.js`, `manifest.webmanifest`, `icons/` | Home Screen install and offline support |
 
 Not affiliated with or endorsed by the LEGO Group. Colours and part numbers follow BrickLink naming. Not every part comes in every colour.

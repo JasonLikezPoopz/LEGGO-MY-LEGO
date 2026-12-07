@@ -36,6 +36,9 @@ h4 { margin: 0 0 10px; font-size: 15px; }
   position: sticky; top: 0; z-index: 10;
   display: flex; align-items: center; justify-content: space-between; gap: 12px;
   padding: 10px 16px; background: var(--yellow); border-bottom: 3px solid #e6b800;
+  padding-top: calc(10px + env(safe-area-inset-top));
+  padding-left: calc(16px + env(safe-area-inset-left));
+  padding-right: calc(16px + env(safe-area-inset-right));
 }
 .brand { font-weight: 800; font-size: 18px; display: flex; align-items: center; gap: 10px; white-space: nowrap; }
 .logo { display: grid; grid-template-columns: repeat(2, 9px); gap: 3px; padding: 4px; background: var(--red); border-radius: 5px; }
@@ -109,7 +112,7 @@ output { font-weight: 700; }
 
 /* design */
 .design { display: grid; grid-template-columns: 300px 1fr; gap: 18px; align-items: start; }
-@media (max-width: 860px) { .design { grid-template-columns: 1fr; } .preview { order: -1; } }
+@media (max-width: 860px) { .design { display: flex; flex-direction: column; align-items: stretch; gap: 14px; } .preview { order: -1; } }
 .panel { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px 16px; }
 .panel h3:first-of-type { margin-top: 16px; }
 .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
@@ -167,7 +170,80 @@ table.parts { width: 100%; border-collapse: collapse; font-size: 14px; }
 .steplist li { display: flex; align-items: center; gap: 10px; font-size: 14px; }
 .steplist .q { font-weight: 800; min-width: 34px; }
 
-.foot { text-align: center; color: var(--muted); font-size: 12px; padding: 18px; }
+.foot { text-align: center; color: var(--muted); font-size: 12px; padding: 18px 18px calc(18px + env(safe-area-inset-bottom)); }
+
+/* install tip (iPhone Safari) */
+.install-tip {
+  position: fixed; z-index: 30; left: 12px; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom));
+  display: flex; gap: 10px; align-items: flex-start; background: #1d232b; color: #fff;
+  padding: 12px 12px 12px 16px; border-radius: 14px; box-shadow: 0 8px 30px rgba(0,0,0,.3);
+  max-width: 480px; margin: 0 auto;
+}
+.install-tip p { margin: 4px 0 0; font-size: 14px; color: #d5dae0; }
+.install-tip .btn { color: #fff; border-color: transparent; }
+.install-tip .btn:hover { background: rgba(255,255,255,.1); }
+.ios-share { display: inline-grid; place-items: center; vertical-align: -3px; color: #4aa3ff; }
+.swipe-hint { display: none; }
+
+/* phones */
+button, .btn, .seg button, input, select, label { touch-action: manipulation; }
+@media (max-width: 860px) {
+  main { padding: 12px 12px 24px; }
+  h1 { margin-top: 4px; }
+  .lead { font-size: 15.5px; }
+  /* 16px stops iOS zooming into form fields */
+  .num input, .field select, input[type=number] { font-size: 16px; }
+  .btn { min-height: 44px; }
+  .btn.small { min-height: 38px; }
+  .seg button { min-height: 38px; }
+  .check input { width: 20px; height: 20px; }
+  input[type=range] { height: 28px; }
+  #photoActions .btn, #cameraActions .btn { flex: 1 1 140px; }
+  .camera-box { aspect-ratio: 4 / 3; max-height: 46vh; }
+  .stage canvas { max-height: 62vh; }
+  .toolbar { gap: 8px 12px; }
+
+  /* sticky action bar at the bottom of the screen */
+  .bottombar {
+    position: sticky; bottom: 0; z-index: 8; margin: 12px -12px 0;
+    padding: 10px 12px calc(10px + env(safe-area-inset-bottom));
+    background: rgba(246,247,249,.94); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+    border-top: 1px solid var(--line); flex-wrap: nowrap;
+  }
+  .bottombar .btn { flex: 0 0 auto; white-space: nowrap; }
+  .bottombar .btn.primary { flex: 1 1 auto; }
+
+  /* design: keep the preview visible while changing settings below it */
+  .preview { position: sticky; top: calc(54px + env(safe-area-inset-top)); z-index: 6; padding: 10px; box-shadow: 0 6px 16px rgba(0,0,0,.08); }
+  .preview-head { margin-bottom: 6px; flex-wrap: nowrap; }
+  .stats { font-size: 12px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .seg.small button { min-height: 30px; padding: 3px 8px; }
+  .preview-body { min-height: 0; height: 32vh; }
+  .preview-body canvas { max-height: 32vh; width: auto !important; }
+  .preview-body .viewer { height: 32vh; }
+  .warn { margin: 8px 0 0; font-size: 12.5px; }
+
+  /* instructions: big step controls fixed at the bottom */
+  .stepnav {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 9; margin: 0;
+    padding: 10px 12px calc(10px + env(safe-area-inset-bottom));
+    background: rgba(255,255,255,.96); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+    border-top: 1px solid var(--line); box-shadow: 0 -4px 14px rgba(0,0,0,.06);
+  }
+  .stepnav .btn { min-width: 56px; min-height: 48px; font-size: 18px; }
+  .stepnum { min-width: 0; font-size: 13px; }
+  #tab-steps { padding-bottom: calc(80px + env(safe-area-inset-bottom)); }
+  .ov-body .viewer { height: 36vh; }
+  .stepview .detail { order: -1; }
+  .swipe-hint { display: block; }
+  .parts th, .parts td { padding: 8px; font-size: 13px; }
+  .actions .btn { flex: 1 1 auto; }
+}
+
+/* running as an installed app */
+@media (display-mode: standalone) {
+  .foot { padding-bottom: calc(10px + env(safe-area-inset-bottom)); }
+}
 
 /* print */
 .print-only { display: none; }

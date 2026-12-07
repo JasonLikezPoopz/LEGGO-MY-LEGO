@@ -5,6 +5,15 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Leggo My Lego — photo to brick builder</title>
   <meta name="description" content="Take a photo, pick the object, and get a brick mosaic or 3D brick sculpture with a parts list and building instructions.">
+  <meta name="theme-color" content="#ffcf00">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Leggo">
+  <meta name="format-detection" content="telephone=no">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
   <link rel="stylesheet" href="css/style.css">
   <script type="importmap">
     { "imports": { "three": "./vendor/three.module.min.js", "three/addons/": "./vendor/" } }
@@ -49,7 +58,7 @@
     <!-- STEP 2: SELECT -->
     <section id="step-select" class="step">
       <h2>What should be built?</h2>
-      <p class="lead small">Draw around the object with your finger or mouse. The dimmed area will be ignored.</p>
+      <p class="lead small">Trace around the object with your finger (or mouse). Everything dimmed is ignored.</p>
       <div class="toolbar">
         <div class="seg" role="radiogroup" aria-label="Selection tool">
           <button data-tool="lasso" class="on">Lasso</button>
@@ -63,7 +72,7 @@
       <div class="stage" id="stage">
         <canvas id="selCanvas"></canvas>
       </div>
-      <div class="actions end">
+      <div class="actions end bottombar">
         <button class="btn ghost" data-goto="photo">← New photo</button>
         <button class="btn primary" id="btnToDesign" disabled>Continue →</button>
       </div>
@@ -147,11 +156,11 @@
             <div class="busy hidden" id="busy">Building…</div>
           </div>
           <p class="warn hidden" id="warn3d"></p>
-          <div class="actions end">
-            <button class="btn ghost" data-goto="select">← Change selection</button>
-            <button class="btn primary" id="btnToBuild">Parts &amp; instructions →</button>
-          </div>
         </div>
+      </div>
+      <div class="actions end bottombar">
+        <button class="btn ghost" data-goto="select">← Selection</button>
+        <button class="btn primary" id="btnToBuild">Parts &amp; instructions →</button>
       </div>
     </section>
 
@@ -192,6 +201,7 @@
             <h4 id="stepTitle"></h4>
             <canvas id="stepCanvas"></canvas>
             <p class="fine" id="stepHint"></p>
+            <p class="fine swipe-hint">Tip: swipe left or right on the plan to change steps.</p>
             <ul class="steplist" id="stepParts"></ul>
           </div>
         </div>
@@ -201,6 +211,14 @@
       </div>
     </section>
   </main>
+
+  <div class="install-tip hidden" id="installTip" role="dialog" aria-label="Install the app">
+    <div>
+      <b>Add to your Home Screen</b>
+      <p>Tap <span class="ios-share" aria-label="Share"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M12 3v12M7 8l5-5 5 5M5 12v8h14v-8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span> <b>Share</b> below, then <b>Add to Home Screen</b> to use this like an app — even offline.</p>
+    </div>
+    <button class="btn small ghost" id="installClose" aria-label="Dismiss">✕</button>
+  </div>
 
   <div id="printArea" class="print-only"></div>
 
