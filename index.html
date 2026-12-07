@@ -74,6 +74,15 @@
         <button class="btn small ghost" id="btnResetSel">Clear</button>
       </div>
       <div class="toolbar">
+        <span class="lbl">Outline</span>
+        <div class="seg small" id="shapeMode" role="radiogroup" aria-label="Outline shape">
+          <button data-shape="natural" class="on">Natural</button>
+          <button data-shape="straight">Straight edges</button>
+          <button data-shape="rect">Rectangle</button>
+        </div>
+        <label class="check"><input type="checkbox" id="levelTilt"> Straighten tilt</label>
+      </div>
+      <div class="toolbar">
         <label class="check"><input type="checkbox" id="bgRemove"> Remove plain background</label>
         <label class="range hidden" id="bgTolWrap">Tolerance <input type="range" id="bgTol" min="4" max="40" value="14"></label>
         <span class="status" id="selStatus" role="status"></span>

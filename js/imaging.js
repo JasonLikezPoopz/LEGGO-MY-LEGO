@@ -223,3 +223,275 @@ export function quantize(rgb, present, gw, gh, allowed, { dither = false, maxCol
   }
   return out;
 }
+
+/* ---------- outline shaping: straight edges, rectangles, tilt ---------- */
+
+// Fill holes: background not reachable from the image border becomes object.
+export function fillHoles(m, w, h) {
+  const out = m.slice(), seen = new Uint8Array(w * h), q = new Int32Array(w * h);
+  let qh = 0, qt = 0;
+  const push = i => { if (!m[i] && !seen[i]) { seen[i] = 1; q[qt++] = i; } };
+  for (let x = 0; x < w; x++) { push(x); push((h - 1) * w + x); }
+  for (let y = 0; y < h; y++) { push(y * w); push(y * w + w - 1); }
+  while (qh < qt) {
+    const i = q[qh++], x = i % w;
+    if (x > 0) push(i - 1); if (x < w - 1) push(i + 1);
+    if (i >= w) push(i - w); if (i < w * (h - 1)) push(i + w);
+  }
+  for (let i = 0; i < out.length; i++) if (!m[i] && !seen[i]) out[i] = 1;
+  return out;
+}
+
+// Ordered outer boundary of the (single, hole-free) mask: Moore tracing.
+export function traceContour(m, w, h) {
+  let start = -1;
+  for (let i = 0; i < m.length; i++) if (m[i]) { start = i; break; }
+  if (start < 0) return [];
+  const dirs = [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1]];
+  const fg = (x, y) => x >= 0 && y >= 0 && x < w && y < h && m[y * w + x];
+  const pts = [];
+  let px = start % w, py = (start / w) | 0;
+  let back = 4; // we came from the left
+  const sx = px, sy = py;
+  const maxSteps = 8 * (w + h) * 4;
+  for (let step = 0; step < maxSteps; step++) {
+    pts.push([px, py]);
+    let found = false;
+    for (let k = 1; k <= 8; k++) {
+      const d = (back + k) % 8;
+      const nx = px + dirs[d][0], ny = py + dirs[d][1];
+      if (fg(nx, ny)) {
+        // the neighbour checked just before is background: it's the new backtrack
+        const pd = (d + 7) % 8;
+        const bx = px + dirs[pd][0] - nx, by = py + dirs[pd][1] - ny;
+        back = dirs.findIndex(v => v[0] === bx && v[1] === by);
+        px = nx; py = ny; found = true;
+        break;
+      }
+    }
+    if (!found) break; // single pixel
+    if (px === sx && py === sy && pts.length > 2) break;
+  }
+  return pts;
+}
+
+// Douglas-Peucker simplification of a closed contour.
+export function simplifyClosed(pts, eps) {
+  if (pts.length < 4) return pts;
+  let far = 0, fd = -1;
+  for (let i = 1; i < pts.length; i++) {
+    const d = (pts[i][0] - pts[0][0]) ** 2 + (pts[i][1] - pts[0][1]) ** 2;
+    if (d > fd) { fd = d; far = i; }
+  }
+  const dp = (a, b) => {
+    // indices a..b inclusive on an open chain
+    const out = [];
+    const rec = (i, j) => {
+      const [x1, y1] = pts[i], [x2, y2] = pts[j % pts.length];
+      const len = Math.hypot(x2 - x1, y2 - y1) || 1;
+      let best = -1, bd = 0;
+      for (let k = i + 1; k < j; k++) {
+        const [x, y] = pts[k % pts.length];
+        const d = Math.abs((x2 - x1) * (y1 - y) - (x1 - x) * (y2 - y1)) / len;
+        if (d > bd) { bd = d; best = k; }
+      }
+      if (bd > eps) { rec(i, best); rec(best, j); } else out.push(pts[i]);
+    };
+    rec(a, b);
+    return out;
+  };
+  return dp(0, far).concat(dp(far, pts.length));
+}
+
+export function convexHull(pts) {
+  const p = pts.slice().sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  if (p.length < 3) return p;
+  const cross = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const lower = [], upper = [];
+  for (const q of p) { while (lower.length >= 2 && cross(lower[lower.length - 2], lower[lower.length - 1], q) <= 0) lower.pop(); lower.push(q); }
+  for (let i = p.length - 1; i >= 0; i--) { const q = p[i]; while (upper.length >= 2 && cross(upper[upper.length - 2], upper[upper.length - 1], q) <= 0) upper.pop(); upper.push(q); }
+  return lower.slice(0, -1).concat(upper.slice(0, -1));
+}
+
+// Minimum-area enclosing rectangle (rotating calipers over hull edges).
+// angle is the rotation (radians, -45°..45°) of the rectangle's sides.
+export function minAreaRect(hull) {
+  let best = null;
+  for (let i = 0; i < hull.length; i++) {
+    const a = hull[i], b = hull[(i + 1) % hull.length];
+    const ang = Math.atan2(b[1] - a[1], b[0] - a[0]);
+    const c = Math.cos(-ang), s = Math.sin(-ang);
+    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+    for (const [x, y] of hull) {
+      const rx = x * c - y * s, ry = x * s + y * c;
+      if (rx < x0) x0 = rx; if (rx > x1) x1 = rx; if (ry < y0) y0 = ry; if (ry > y1) y1 = ry;
+    }
+    const area = (x1 - x0) * (y1 - y0);
+    if (!best || area < best.area) best = { area, ang, x0, x1, y0, y1 };
+  }
+  if (!best) return null;
+  const { ang, x0, x1, y0, y1 } = best;
+  const c = Math.cos(ang), s = Math.sin(ang);
+  const corners = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]].map(([x, y]) => [x * c - y * s, x * s + y * c]);
+  let a = ang;
+  while (a > Math.PI / 4) a -= Math.PI / 2;
+  while (a < -Math.PI / 4) a += Math.PI / 2;
+  return { corners, angle: a, area: best.area };
+}
+
+// Analyse a mask: contour, hull, min rectangle and how rectangular it is.
+export function analyseShape(m, w, h) {
+  const solid = fillHoles(cleanMask(m, w, h), w, h);
+  const contour = traceContour(solid, w, h);
+  if (contour.length < 8) return null;
+  const hull = convexHull(contour);
+  const rect = minAreaRect(hull);
+  let area = 0;
+  for (let i = 0; i < solid.length; i++) area += solid[i];
+  return { solid, contour, hull, rect, rectFill: rect ? area / Math.max(1, rect.area) : 0 };
+}
+
+// Reshape a mask: 'straight' = simplified polygon, 'rect' = min-area rectangle.
+export function shapeMask(m, w, h, mode, info = analyseShape(m, w, h)) {
+  if (!info || mode === 'natural') return m;
+  if (mode === 'rect') return polygonMask(w, h, info.rect.corners.map(([x, y]) => [x + 0.5, y + 0.5]));
+  const diag = Math.hypot(...info.rect.corners[0].map((v, i) => v - info.rect.corners[2][i]));
+  const poly = simplifyClosed(info.contour, Math.max(1.5, diag * 0.012));
+  return poly.length >= 3 ? polygonMask(w, h, poly.map(([x, y]) => [x + 0.5, y + 0.5])) : m;
+}
+
+// Rotate a photo and its mask by -angle so the object sits square to the grid.
+export function rotateSelection(canvas, mask, angle) {
+  const w = canvas.width, h = canvas.height;
+  const c = Math.abs(Math.cos(angle)), s = Math.abs(Math.sin(angle));
+  const nw = Math.ceil(w * c + h * s), nh = Math.ceil(w * s + h * c);
+  const draw = src => {
+    const o = document.createElement('canvas');
+    o.width = nw; o.height = nh;
+    const g = o.getContext('2d');
+    g.imageSmoothingQuality = 'high';
+    g.translate(nw / 2, nh / 2); g.rotate(-angle); g.drawImage(src, -w / 2, -h / 2);
+    return o;
+  };
+  const photo = draw(canvas);
+  const mc = document.createElement('canvas');
+  mc.width = w; mc.height = h;
+  const mg = mc.getContext('2d'), id = mg.createImageData(w, h);
+  for (let i = 0; i < mask.length; i++) if (mask[i]) { id.data[i * 4 + 3] = 255; }
+  mg.putImageData(id, 0, 0);
+  const md = draw(mc).getContext('2d').getImageData(0, 0, nw, nh).data;
+  const out = new Uint8Array(nw * nh);
+  for (let i = 0; i < out.length; i++) out[i] = md[i * 4 + 3] > 127 ? 1 : 0;
+  return { canvas: photo, mask: out, bounds: maskBounds(out, nw, nh) };
+}
+
+// Copy of the photo where pixels near the edge of the selection (which mix in
+// background or shadow) and pixels added by outline shaping (e.g. rectangle
+// corners) take the colour of the nearest solid object pixel.
+export function cleanEdgeColours(canvas, objMask, shapeMask, erodeBy = 2) {
+  const w = canvas.width, h = canvas.height, n = w * h;
+  // erode the object mask
+  let core = objMask;
+  for (let k = 0; k < erodeBy; k++) {
+    const next = new Uint8Array(n);
+    for (let i = 0; i < n; i++) {
+      if (!core[i]) continue;
+      const x = i % w;
+      if (x > 0 && x < w - 1 && i >= w && i < n - w && core[i - 1] && core[i + 1] && core[i - w] && core[i + w]) next[i] = 1;
+    }
+    core = next;
+  }
+  // fill a little beyond the outline too, so later resampling or rotation
+  // never blends in background colour at the edge
+  let region = shapeMask;
+  for (let k = 0; k < 3; k++) {
+    const next = region.slice();
+    for (let i = 0; i < n; i++) {
+      if (region[i]) continue;
+      const x = i % w;
+      if ((x > 0 && region[i - 1]) || (x < w - 1 && region[i + 1]) || (i >= w && region[i - w]) || (i < n - w && region[i + w])) next[i] = 1;
+    }
+    region = next;
+  }
+  shapeMask = region;
+  const ctx = canvas.getContext('2d');
+  const img = ctx.getImageData(0, 0, w, h), d = img.data;
+  const src = new Int32Array(n).fill(-1), q = new Int32Array(n);
+  let qh = 0, qt = 0;
+  for (let i = 0; i < n; i++) if (core[i] && shapeMask[i]) { src[i] = i; q[qt++] = i; }
+  if (!qt) return canvas;
+  while (qh < qt) {
+    const i = q[qh++], x = i % w;
+    const nb = [x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i - w, i + w];
+    for (const j of nb) {
+      if (j < 0 || j >= n || src[j] >= 0 || !shapeMask[j]) continue;
+      src[j] = src[i]; q[qt++] = j;
+    }
+  }
+  for (let i = 0; i < n; i++) {
+    const s = src[i];
+    if (s < 0 || s === i) continue;
+    d[i * 4] = d[s * 4]; d[i * 4 + 1] = d[s * 4 + 1]; d[i * 4 + 2] = d[s * 4 + 2];
+  }
+  const out = document.createElement('canvas');
+  out.width = w; out.height = h;
+  out.getContext('2d').putImageData(img, 0, 0);
+  return out;
+}
+
+// Remove shadow and background slivers stuck to the edge of a selection:
+// pixels in a band along the edge whose colour (hue) matches the background
+// just outside the selection, but no brighter, and unlike the object's own
+// colours. Shadows are background colour, darkened, so this catches them.
+export function trimShadows(canvas, mask) {
+  const w = canvas.width, h = canvas.height, n = w * h;
+  const b = maskBounds(mask, w, h);
+  if (!b) return mask;
+  const d = canvas.getContext('2d').getImageData(0, 0, w, h).data;
+  // distance (in px, 4-connected) from the outside, inside and outside
+  const distIn = new Int32Array(n).fill(-1), distOut = new Int32Array(n).fill(-1);
+  const bfs = (dist, inside, limit) => {
+    const q = new Int32Array(n); let qh = 0, qt = 0;
+    for (let i = 0; i < n; i++) {
+      if (!!mask[i] !== inside) continue;
+      const x = i % w;
+      const edge = (x > 0 && !!mask[i - 1] !== inside) || (x < w - 1 && !!mask[i + 1] !== inside) ||
+        (i >= w && !!mask[i - w] !== inside) || (i < n - w && !!mask[i + w] !== inside);
+      if (edge) { dist[i] = 1; q[qt++] = i; }
+    }
+    while (qh < qt) {
+      const i = q[qh++];
+      if (dist[i] >= limit) continue;
+      const x = i % w;
+      for (const j of [x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i - w, i + w]) {
+        if (j < 0 || j >= n || dist[j] >= 0 || !!mask[j] !== inside) continue;
+        dist[j] = dist[i] + 1; q[qt++] = j;
+      }
+    }
+  };
+  const band = Math.max(4, Math.round(Math.min(b.w, b.h) * 0.08));
+  bfs(distIn, true, band * 4);
+  bfs(distOut, false, 8);
+  const chroma = i => { const s = d[i * 4] + d[i * 4 + 1] + d[i * 4 + 2] + 1; return [d[i * 4] / s, d[i * 4 + 1] / s, s / 3]; };
+  // background reference: ring just outside; object reference: deep inside
+  let bg = [0, 0, 0], bn = 0, ob = [0, 0], on = 0;
+  for (let i = 0; i < n; i++) {
+    if (distOut[i] >= 3 && distOut[i] <= 8) { const c = chroma(i); bg[0] += c[0]; bg[1] += c[1]; bg[2] += c[2]; bn++; }
+    else if (distIn[i] < 0 || distIn[i] > band) { if (mask[i]) { const c = chroma(i); ob[0] += c[0]; ob[1] += c[1]; on++; } }
+  }
+  if (!bn || !on) return mask;
+  bg = bg.map(v => v / bn); ob = ob.map(v => v / on);
+  const dist2 = (a, c) => Math.hypot(a[0] - c[0], a[1] - c[1]);
+  if (dist2(bg, ob) < 0.03) return mask; // object and background look alike: don't guess
+  const out = mask.slice();
+  let removed = 0, area = 0;
+  for (let i = 0; i < n; i++) {
+    if (!mask[i]) continue;
+    area++;
+    if (distIn[i] < 1 || distIn[i] > band) continue;
+    const c = chroma(i);
+    if (dist2(c, bg) < 0.025 && c[2] <= bg[2] * 1.08 && dist2(c, ob) > dist2(c, bg) * 1.5) { out[i] = 0; removed++; }
+  }
+  if (removed > area * 0.3) return mask;
+  return cleanMask(out, w, h);
+}

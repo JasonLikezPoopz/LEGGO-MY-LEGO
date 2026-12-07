@@ -1,5 +1,5 @@
 import { PALETTE, WHITE_ID } from './colors.js';
-import { toWorkingCanvas, polygonMask, rectMask, removeBackground, maskBounds, cleanMask } from './imaging.js';
+import { toWorkingCanvas, polygonMask, rectMask, removeBackground, maskBounds, cleanMask, analyseShape, shapeMask, rotateSelection, cleanEdgeColours, trimShadows } from './imaging.js';
 import { segmentAt, loadSmartSelect } from './smartselect.js';
 import { buildMosaic } from './mosaic.js';
 import { build3D } from './model3d.js';
@@ -22,6 +22,9 @@ const state = {
   editing: 'front',   // which photo the select step is working on
   front: null,        // stashed front selection while editing another view
   views: { side: null, top: null, back: null },
+  shape: 'natural',   // outline shape: natural | straight | rect
+  shapeAuto: true,    // shape not chosen by hand yet: may auto-switch for boxy objects
+  build: null,        // { canvas, mask, bounds } handed to the builders (after tilt fix)
   mode: 'mosaic',
   allowed: new Set(PALETTE.map(c => c.id)),
   model: null,
@@ -124,8 +127,9 @@ function setPhoto(canvas) {
 
 function startSelection(canvas) {
   state.photo = canvas;
-  state.baseMask = null; state.mask = null; state.bounds = null;
+  state.baseMask = null; state.mask = null; state.bounds = null; state.build = null;
   state.taps = []; state.history = [];
+  setShape('natural', true); $('#levelTilt').checked = false;
   lasso = []; boxSel = null;
   $('#bgRemove').checked = false; $('#bgTolWrap').classList.add('hidden');
   setStatus('');
@@ -138,7 +142,8 @@ function startSelection(canvas) {
 /* ---------------- extra angles for 3D ---------------- */
 const VIEW_LABEL = { side: 'side view', top: 'top view', back: 'back view' };
 function beginViewEdit(view, canvas) {
-  state.front = { photo: state.photo, baseMask: state.baseMask, mask: state.mask, bounds: state.bounds, bg: $('#bgRemove').checked };
+  state.front = { photo: state.photo, baseMask: state.baseMask, mask: state.mask, bounds: state.bounds, build: state.build,
+    bg: $('#bgRemove').checked, shape: state.shape, shapeAuto: state.shapeAuto, level: $('#levelTilt').checked };
   state.editing = view;
   startSelection(canvas);
   $('#selTitle').textContent = `Select the object — ${VIEW_LABEL[view]}`;
@@ -151,7 +156,8 @@ function restoreFront() {
   state.editing = 'front';
   state.front = null;
   if (f) {
-    state.photo = f.photo; state.baseMask = f.baseMask; state.mask = f.mask; state.bounds = f.bounds;
+    state.photo = f.photo; state.baseMask = f.baseMask; state.mask = f.mask; state.bounds = f.bounds; state.build = f.build;
+    setShape(f.shape, f.shapeAuto); $('#levelTilt').checked = f.level;
     $('#bgRemove').checked = f.bg; $('#bgTolWrap').classList.toggle('hidden', !f.bg);
   }
   state.taps = []; state.history = []; lasso = []; boxSel = null;
@@ -163,7 +169,7 @@ function restoreFront() {
 function finishViewEdit() {
   const view = state.editing;
   const prev = state.views[view];
-  state.views[view] = { canvas: state.photo, mask: state.mask, bounds: state.bounds, flip: prev ? prev.flip : false };
+  state.views[view] = { ...state.build, flip: prev ? prev.flip : false };
   restoreFront();
   renderViewSlots();
   go('design');
@@ -259,8 +265,8 @@ async function handleTap(x, y) {
     }
     if (!maskBounds(next, w, h)) throw new Error('nothing found there');
     state.taps.push({ x, y, add });
-    commitMask(next);
     setStatus(add ? 'Tap more parts to add them, or switch to Remove.' : 'Removed.');
+    commitMask(next);
     console.debug('segment ms', Math.round(performance.now() - t0));
   } catch (err) {
     console.error(err);
@@ -336,20 +342,51 @@ function commitMask(m) {
 function applyBackgroundRemoval() {
   if (!state.baseMask) return;
   const { width: w, height: h } = state.photo;
-  state.mask = $('#bgRemove').checked ? removeBackground(state.photo, state.baseMask, +$('#bgTol').value) : state.baseMask;
-  state.bounds = maskBounds(state.mask, w, h);
-  if (!state.bounds) { state.mask = state.baseMask; state.bounds = maskBounds(state.mask, w, h); }
+  let m = $('#bgRemove').checked ? removeBackground(state.photo, state.baseMask, +$('#bgTol').value) : state.baseMask;
+  if (!maskBounds(m, w, h)) m = state.baseMask;
+  if (state.tool !== 'all') m = trimShadows(state.photo, m);
+  // outline shaping: boxy objects get straight edges automatically
+  const info = analyseShape(m, w, h);
+  if (info && state.shapeAuto && state.tool !== 'all') {
+    const boxy = info.rectFill >= 0.9;
+    setShape(boxy ? 'rect' : 'natural', true);
+    $('#levelTilt').checked = boxy;
+    if (boxy) setStatus(`Looks rectangular, so the edges were straightened${Math.abs(info.rect.angle) > 0.02 ? ' and the tilt fixed' : ''}. Pick "Natural" to undo.`);
+  }
+  const objMask = m;
+  if (info) m = shapeMask(m, w, h, state.shape, info);
+  state.mask = m;
+  state.bounds = maskBounds(m, w, h);
+  // edge pixels (background bleed, shadow, rectangle corners) take the
+  // object's own colour
+  const photo = cleanEdgeColours(state.photo, objMask, m);
+  state.build = { canvas: photo, mask: state.mask, bounds: state.bounds };
+  // straighten a tilted object so its edges run along the stud grid
+  const ang = info && info.rect ? info.rect.angle : 0;
+  if ($('#levelTilt').checked && Math.abs(ang) > 0.01) {
+    const shaped = state.shape === 'natural' ? info.solid : m;
+    const r = rotateSelection(photo, shaped, ang);
+    if (r.bounds) state.build = r;
+  }
   state.model = null;
   buildRan = false;
   updateSelButtons();
   drawSelection();
 }
+function setShape(mode, auto = false) {
+  state.shape = mode;
+  state.shapeAuto = auto;
+  $$('[data-shape]').forEach(b => b.classList.toggle('on', b.dataset.shape === mode));
+}
+$$('[data-shape]').forEach(b => (b.onclick = () => { setShape(b.dataset.shape); setStatus(''); applyBackgroundRemoval(); }));
+$('#levelTilt').onchange = () => { state.shapeAuto = false; applyBackgroundRemoval(); };
 $('#bgRemove').onchange = () => { $('#bgTolWrap').classList.toggle('hidden', !$('#bgRemove').checked); applyBackgroundRemoval(); };
 let tolTimer;
 $('#bgTol').oninput = () => { clearTimeout(tolTimer); tolTimer = setTimeout(applyBackgroundRemoval, 120); };
 $('#btnResetSel').onclick = () => {
   lasso = []; boxSel = null; state.taps = []; state.history = [];
-  state.baseMask = state.mask = state.bounds = null;
+  state.baseMask = state.mask = state.bounds = state.build = null;
+  setShape('natural', true); $('#levelTilt').checked = false;
   setStatus('');
   setTool(state.tool === 'all' ? 'tap' : state.tool); updateSelButtons(); drawSelection();
 };
@@ -465,8 +502,8 @@ function setMode(m) {
 
 // keep width/height proportional to the selection
 function autoHeight(from = 'w') {
-  if (!$('#mLock').checked || !state.bounds) return;
-  const r = state.bounds.h / state.bounds.w;
+  if (!$('#mLock').checked || !state.build) return;
+  const r = state.build.bounds.h / state.build.bounds.w;
   if (from === 'w') $('#mHeight').value = clampInt(Math.round(+$('#mWidth').value * r), 4, 128);
   else $('#mWidth').value = clampInt(Math.round(+$('#mHeight').value / r), 4, 128);
 }
@@ -476,7 +513,8 @@ $('#mHeight').oninput = () => { autoHeight('h'); scheduleBuild(); };
 $('#mLock').onchange = () => { autoHeight('w'); scheduleBuild(); };
 $$('#sizePresets button').forEach(b => (b.onclick = () => {
   const s = +b.dataset.size;
-  if (!state.bounds || state.bounds.w >= state.bounds.h || !$('#mLock').checked) { $('#mWidth').value = s; autoHeight('w'); }
+  const bb = state.build && state.build.bounds;
+  if (!bb || bb.w >= bb.h || !$('#mLock').checked) { $('#mWidth').value = s; autoHeight('w'); }
   else { $('#mHeight').value = s; autoHeight('h'); }
   scheduleBuild();
 }));
@@ -503,6 +541,8 @@ function previewMax() {
 }
 
 let buildTimer = null;
+let styleTouched = false;
+['#tStyle', '#tThick', '#tDepth'].forEach(sel => $(sel).addEventListener('input', () => { styleTouched = true; }));
 function scheduleBuild(delay = 250) {
   if (!state.bounds || state.editing !== 'front') return;
   clearTimeout(buildTimer);
@@ -539,10 +579,16 @@ async function runBuild() {
         fit: $('#mFit').value, kind: $('#mKind').value, optimize: $('#mOptimize').checked,
         background: +$('#mBg').value, dither: $('#cDither').checked, section: +$('#mSection').value,
       };
-      state.model = buildMosaic(state.photo, state.mask, state.bounds, opts);
+      state.model = buildMosaic(state.build.canvas, state.build.mask, state.build.bounds, opts);
       drawMosaic($('#mosaicCanvas'), state.model, { maxPx: previewMax() });
       $('#warn3d').classList.add('hidden');
     } else {
+      // boxy objects default to a flat box shape instead of a rounded one
+      if (state.shape === 'rect' && !styleTouched && $('#tStyle').value !== 'flat') {
+        $('#tStyle').value = 'flat';
+        $('#tThick').value = Math.max(1, Math.min(8, Math.round(+$('#tWidth').value / 4)));
+        syncOutputs();
+      }
       const opts = {
         ...common,
         width: +$('#tWidth').value, style: $('#tStyle').value, depth: +$('#tDepth').value,
@@ -551,7 +597,7 @@ async function runBuild() {
         side: state.views.side, top: state.views.top, back: state.views.back, roundHull: $('#tRoundHull').checked,
         smooth: +$('#tSmooth').value, fine: $('#tFine').checked,
       };
-      state.model = build3D(state.photo, state.mask, state.bounds, opts);
+      state.model = build3D(state.build.canvas, state.build.mask, state.build.bounds, opts);
       const v = await getViewer('main');
       v.setModel(state.model);
       const warn = $('#warn3d');
@@ -593,7 +639,7 @@ function setCompare(which) {
   if (photo) drawCutout();
 }
 function drawCutout() {
-  const { photo, mask, bounds: b } = state;
+  const { canvas: photo, mask, bounds: b } = state.build;
   const c = $('#cutoutCanvas');
   c.width = b.w; c.height = b.h;
   const ctx = c.getContext('2d');

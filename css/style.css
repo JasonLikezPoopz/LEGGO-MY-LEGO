@@ -110,6 +110,7 @@ output { font-weight: 700; }
 }
 .stage canvas { display: block; max-width: 100%; max-height: 70vh; cursor: crosshair; touch-action: none; }
 
+.lbl { font-size: 13px; font-weight: 700; color: var(--muted); }
 .status { font-size: 13.5px; color: var(--muted); font-weight: 600; }
 .status.busy-dot::before { content: ''; display: inline-block; width: 10px; height: 10px; margin-right: 6px; border-radius: 50%; border: 2px solid var(--red); border-right-color: transparent; animation: spin .7s linear infinite; vertical-align: -1px; }
 .status.error { color: var(--red); }
