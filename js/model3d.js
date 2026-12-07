@@ -10,60 +10,65 @@ export const BRICK_H = 1.2; // brick height in stud units
 export const PLATE_H = 0.4;
 
 // opts: { width, style ('round'|'flat'), depth (0.2..1.5 for round),
+//         side / top: optional extra views { canvas, mask, bounds, flip },
 //         thickness (flat), interior ('match'|'gray'), base (bool),
 //         baseColor, allowed, maxColors, brightness, contrast, saturation }
 export function build3D(canvas, mask, bounds, opts) {
   const W = opts.width;
   const H = Math.max(1, Math.round((bounds.h / bounds.w) * W / BRICK_H));
-  const { rgb, alpha } = resampleRegion(canvas, mask, bounds, W, H, { fit: 'contain', cellAspect: BRICK_H });
+  const { rgb, alpha } = resampleRegion(canvas, mask, bounds, W, H, { fit: 'stretch', cellAspect: BRICK_H });
   adjust(rgb, opts);
   const present = new Uint8Array(W * H);
   for (let i = 0; i < present.length; i++) present[i] = alpha[i] >= 0.5 ? 1 : 0;
   const colors = despeckle(quantize(rgb, present, W, H, opts.allowed, { maxColors: opts.maxColors }), W, H);
 
-  // half-thickness of the object at each front cell
-  const half = new Float32Array(W * H);
-  let D;
-  if (opts.style === 'flat') {
-    D = Math.max(1, opts.thickness);
-    for (let i = 0; i < half.length; i++) half[i] = present[i] ? D : 0;
-  } else {
-    const dist = distanceToEdge(present, W, H);
-    // union of inscribed spheres
-    const cells = [];
-    for (let i = 0; i < W * H; i++) if (present[i]) cells.push(i);
-    for (const p of cells) {
-      const px = p % W, py = Math.floor(p / W) * BRICK_H;
-      let best = 0;
-      for (const q of cells) {
-        const r = dist[q] - 0.3;
-        const dx = q % W - px, dy = Math.floor(q / W) * BRICK_H - py;
-        const d2 = r * r - dx * dx - dy * dy;
-        if (d2 > best * best) best = Math.sqrt(d2);
-      }
-      half[p] = Math.max(0.5, best * opts.depth);
-    }
-    let maxHalf = 0;
-    for (const h of half) maxHalf = Math.max(maxHalf, h);
-    D = Math.max(1, Math.round(maxHalf * 2));
-  }
-
-  // voxels: vox[(layer * D + z) * W + x]  (layer 0 = bottom, z = D-1 is the front)
   const L = H;
-  const vox = new Int16Array(L * D * W).fill(-1);
-  for (let gy = 0; gy < H; gy++) {
-    const layer = H - 1 - gy;
-    for (let x = 0; x < W; x++) {
-      const i = gy * W + x;
-      if (!present[i]) continue;
-      for (let z = 0; z < D; z++) {
-        const zc = z + 0.5 - D / 2;
-        const inside = opts.style === 'flat' || Math.abs(zc) <= half[i] || (D <= 2);
-        if (inside) vox[(layer * D + z) * W + x] = colors[i];
+  let D, vox;
+  if (opts.side || opts.top) {
+    ({ D, vox } = carveFromViews(W, H, present, colors, opts));
+  } else {
+    // half-thickness of the object at each front cell
+    const half = new Float32Array(W * H);
+    if (opts.style === 'flat') {
+      D = Math.max(1, opts.thickness);
+      for (let i = 0; i < half.length; i++) half[i] = present[i] ? D : 0;
+    } else {
+      const dist = distanceToEdge(present, W, H);
+      // union of inscribed spheres
+      const cells = [];
+      for (let i = 0; i < W * H; i++) if (present[i]) cells.push(i);
+      for (const p of cells) {
+        const px = p % W, py = Math.floor(p / W) * BRICK_H;
+        let best = 0;
+        for (const q of cells) {
+          const r = dist[q] - 0.3;
+          const dx = q % W - px, dy = Math.floor(q / W) * BRICK_H - py;
+          const d2 = r * r - dx * dx - dy * dy;
+          if (d2 > best * best) best = Math.sqrt(d2);
+        }
+        half[p] = Math.max(0.5, best * opts.depth);
       }
-      // guarantee at least the centre cell so the column is never empty
-      const zc = Math.floor(D / 2);
-      if (vox[(layer * D + zc) * W + x] < 0) vox[(layer * D + zc) * W + x] = colors[i];
+      let maxHalf = 0;
+      for (const h of half) maxHalf = Math.max(maxHalf, h);
+      D = Math.max(1, Math.round(maxHalf * 2));
+    }
+
+    // voxels: vox[(layer * D + z) * W + x]  (layer 0 = bottom, z = D-1 is the front)
+    vox = new Int16Array(L * D * W).fill(-1);
+    for (let gy = 0; gy < H; gy++) {
+      const layer = H - 1 - gy;
+      for (let x = 0; x < W; x++) {
+        const i = gy * W + x;
+        if (!present[i]) continue;
+        for (let z = 0; z < D; z++) {
+          const zc = z + 0.5 - D / 2;
+          const inside = opts.style === 'flat' || Math.abs(zc) <= half[i] || (D <= 2);
+          if (inside) vox[(layer * D + z) * W + x] = colors[i];
+        }
+        // guarantee at least the centre cell so the column is never empty
+        const zc = Math.floor(D / 2);
+        if (vox[(layer * D + zc) * W + x] < 0) vox[(layer * D + zc) * W + x] = colors[i];
+      }
     }
   }
 
@@ -172,6 +177,85 @@ export function build3D(canvas, mask, bounds, opts) {
 
 function toBrick(p, layer) {
   return { x: p.x, z: p.y, dx: p.dx, dz: p.dy, w: p.w, l: p.l, color: p.color, kind: p.kind, layer };
+}
+
+// Visual hull: a voxel is solid only if it lies inside the object's outline
+// in every photo (front, and side and/or top). Visible faces take their
+// colour from the photo that looks at them.
+// Side photo: taken from the object's right; its left edge is the front.
+// Top photo: taken from above while standing in front; its bottom is the front.
+function carveFromViews(W, H, present, frontColors, opts) {
+  const viewGrid = (view, gw, gh, cellAspect) => {
+    const { rgb, alpha } = resampleRegion(view.canvas, view.mask, view.bounds, gw, gh, { fit: 'stretch', cellAspect });
+    adjust(rgb, opts);
+    const pres = new Uint8Array(gw * gh);
+    for (let i = 0; i < pres.length; i++) pres[i] = alpha[i] >= 0.5 ? 1 : 0;
+    const cols = despeckle(quantize(rgb, pres, gw, gh, opts.allowed, { maxColors: opts.maxColors }), gw, gh);
+    return { pres, cols };
+  };
+  let D;
+  if (opts.side) D = Math.max(1, Math.round((opts.side.bounds.w / opts.side.bounds.h) * H * BRICK_H));
+  else D = Math.max(1, Math.round((opts.top.bounds.h / opts.top.bounds.w) * W));
+  D = Math.min(D, 64);
+  const side = opts.side && viewGrid(opts.side, D, H, BRICK_H);
+  const top = opts.top && viewGrid(opts.top, W, D, 1);
+  // index helpers: side column for depth z, top row for depth z
+  const sideCol = z => (opts.side.flip ? z : D - 1 - z);
+  const topRow = z => (opts.top.flip ? D - 1 - z : z);
+
+  const L = H;
+  const vox = new Int16Array(L * D * W).fill(-1);
+  const solid = new Uint8Array(L * D * W);
+  // With only front + side photos the intersection is box-like; real objects
+  // are usually rounder, so (optionally) keep an ellipse inscribed in each
+  // front-run x side-run rectangle. A top photo defines the cross-section itself.
+  const roundCross = opts.roundHull !== false && side && !top;
+  const runOf = (row, n, i, ok) => {
+    let a = i, b = i;
+    while (a > 0 && ok(row, a - 1)) a--;
+    while (b < n - 1 && ok(row, b + 1)) b++;
+    return [a, b];
+  };
+  const frontOk = (gy, x) => present[gy * W + x];
+  const sideOk = (gy, z) => side.pres[gy * D + sideCol(z)];
+  for (let gy = 0; gy < H; gy++) {
+    const l = H - 1 - gy;
+    for (let z = 0; z < D; z++) {
+      if (side && !sideOk(gy, z)) continue;
+      const zr = roundCross && runOf(gy, D, z, sideOk);
+      for (let x = 0; x < W; x++) {
+        if (!present[gy * W + x]) continue;
+        if (top && !top.pres[topRow(z) * W + x]) continue;
+        if (roundCross) {
+          const xr = runOf(gy, W, x, frontOk);
+          const nx = (x + 0.5 - (xr[0] + xr[1] + 1) / 2) / ((xr[1] - xr[0] + 1) / 2);
+          const nz = (z + 0.5 - (zr[0] + zr[1] + 1) / 2) / ((zr[1] - zr[0] + 1) / 2);
+          const centre = Math.abs(nx) < 0.5 / ((xr[1] - xr[0] + 1) / 2) + 1e-6 || Math.abs(nz) < 0.5 / ((zr[1] - zr[0] + 1) / 2) + 1e-6;
+          if (nx * nx + nz * nz > 1.08 && !centre) continue;
+        }
+        solid[(l * D + z) * W + x] = 1;
+      }
+    }
+  }
+  const at = (l, z, x) => l >= 0 && l < L && z >= 0 && z < D && x >= 0 && x < W && solid[(l * D + z) * W + x];
+  for (let l = 0; l < L; l++) {
+    const gy = H - 1 - l;
+    for (let z = 0; z < D; z++) for (let x = 0; x < W; x++) {
+      const i = (l * D + z) * W + x;
+      if (!solid[i]) continue;
+      const front = frontColors[gy * W + x];
+      let c = front;
+      const showsFront = !at(l, z + 1, x) || !at(l, z - 1, x);
+      const showsSide = !at(l, z, x + 1) || !at(l, z, x - 1);
+      const showsTop = !at(l + 1, z, x);
+      if (!showsFront) {
+        if (showsSide && side) c = side.cols[gy * D + sideCol(z)];
+        else if (showsTop && top) c = top.cols[topRow(z) * W + x];
+      }
+      vox[i] = c >= 0 ? c : front;
+    }
+  }
+  return { D, vox };
 }
 
 // Smallest single plate (any orientation) covering w x d studs.

@@ -1,10 +1,11 @@
 // Offline support: cache the app shell, serve it cache-first and refresh it
-// in the background. Bump VERSION when files change to force a clean update.
-const VERSION = 'leggo-v2';
+// in the background. The smart-select model is cached the first time it is
+// used (not pre-downloaded). Bump VERSION when files change to force a clean update.
+const VERSION = 'leggo-v3';
 const FILES = [
   './', 'index.html', 'manifest.webmanifest', 'css/style.css',
   'js/app.js', 'js/colors.js', 'js/imaging.js', 'js/model3d.js', 'js/mosaic.js',
-  'js/parts.js', 'js/render2d.js', 'js/sample.js', 'js/viewer3d.js',
+  'js/parts.js', 'js/render2d.js', 'js/sample.js', 'js/smartselect.js', 'js/viewer3d.js',
   'vendor/three.module.min.js', 'vendor/OrbitControls.js', 'vendor/BufferGeometryUtils.js',
   'icons/apple-touch-icon.png', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/favicon-32.png',
 ];
@@ -26,6 +27,8 @@ self.addEventListener('fetch', e => {
   e.respondWith(
     caches.open(VERSION).then(async cache => {
       const cached = await cache.match(e.request, { ignoreSearch: true });
+      // the ~20 MB smart-select model never changes: don't re-download it
+      if (cached && e.request.url.includes('/vendor/mediapipe/')) return cached;
       const network = fetch(e.request)
         .then(res => { if (res.ok) cache.put(e.request, res.clone()); return res; })
         .catch(() => cached);

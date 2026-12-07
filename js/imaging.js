@@ -143,7 +143,8 @@ export function resampleRegion(canvas, mask, bounds, gw, gh, { fit = 'contain', 
   const sx = gridW / bounds.w, sy = gridH / bounds.h;
   const s = fit === 'cover' ? Math.max(sx, sy) : Math.min(sx, sy);
   // region of source covered by the grid, centred on the bounds
-  const regW = gridW / s, regH = gridH / s;
+  // ('stretch' maps the bounds exactly onto the grid)
+  const regW = fit === 'stretch' ? bounds.w : gridW / s, regH = fit === 'stretch' ? bounds.h : gridH / s;
   const rx = bounds.x + bounds.w / 2 - regW / 2, ry = bounds.y + bounds.h / 2 - regH / 2;
   const cw = regW / gw, ch = regH / gh;
   const rgb = new Float32Array(gw * gh * 3), alpha = new Float32Array(gw * gh);

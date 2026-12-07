@@ -57,23 +57,32 @@
 
     <!-- STEP 2: SELECT -->
     <section id="step-select" class="step">
-      <h2>What should be built?</h2>
-      <p class="lead small">Trace around the object with your finger (or mouse). Everything dimmed is ignored.</p>
+      <h2 id="selTitle">What should be built?</h2>
+      <p class="lead small" id="selLead">Tap the object and the app finds its outline. Tap more parts to add them, or switch to Remove to take parts away.</p>
       <div class="toolbar">
         <div class="seg" role="radiogroup" aria-label="Selection tool">
-          <button data-tool="lasso" class="on">Lasso</button>
+          <button data-tool="tap" class="on">✨ Tap</button>
+          <button data-tool="lasso">Lasso</button>
           <button data-tool="box">Box</button>
-          <button data-tool="all">Whole photo</button>
+          <button data-tool="all">Whole</button>
         </div>
+        <div class="seg small" id="tapMode" role="radiogroup" aria-label="Tap adds or removes">
+          <button data-tapmode="add" class="on">＋ Add</button>
+          <button data-tapmode="remove">− Remove</button>
+        </div>
+        <button class="btn small ghost" id="btnUndoSel" disabled>Undo</button>
+        <button class="btn small ghost" id="btnResetSel">Clear</button>
+      </div>
+      <div class="toolbar">
         <label class="check"><input type="checkbox" id="bgRemove"> Remove plain background</label>
         <label class="range hidden" id="bgTolWrap">Tolerance <input type="range" id="bgTol" min="4" max="40" value="14"></label>
-        <button class="btn small ghost" id="btnResetSel">Clear</button>
+        <span class="status" id="selStatus" role="status"></span>
       </div>
       <div class="stage" id="stage">
         <canvas id="selCanvas"></canvas>
       </div>
       <div class="actions end bottombar">
-        <button class="btn ghost" data-goto="photo">← New photo</button>
+        <button class="btn ghost" id="btnSelBack">← New photo</button>
         <button class="btn primary" id="btnToDesign" disabled>Continue →</button>
       </div>
     </section>
@@ -117,6 +126,10 @@
             <h3>Size</h3>
             <label class="range block">Width <output id="tWidthOut">20</output> studs
               <input type="range" id="tWidth" min="6" max="48" value="20"></label>
+            <div class="note hidden" id="viewsNote">Shape comes from your extra photos.
+              <label class="check" id="roundHullWrap"><input type="checkbox" id="tRoundHull" checked> Rounded (best for round objects)</label>
+            </div>
+            <div id="depthControls">
             <label class="field">Depth shape
               <select id="tStyle"><option value="round">Rounded (inflated)</option><option value="flat">Flat (extruded)</option></select>
             </label>
@@ -124,10 +137,34 @@
               <input type="range" id="tDepth" min="0.2" max="1.5" step="0.1" value="0.8"></label>
             <label class="range block hidden" id="tThickWrap">Thickness <output id="tThickOut">2</output> studs
               <input type="range" id="tThick" min="1" max="8" value="2"></label>
+            </div>
             <label class="field">Hidden inside bricks
               <select id="tInterior"><option value="gray">Any colour (fewer, bigger bricks)</option><option value="match">Match outside colour</option></select>
             </label>
             <label class="check"><input type="checkbox" id="tBase" checked> Add a base plate</label>
+
+            <h3>Extra angles <span class="opt">optional</span></h3>
+            <p class="fine">One photo only shows the front, so the depth is a guess. Add a side and/or top photo of the same object to get its real 3D shape.</p>
+            <div class="views">
+              <div class="view-slot" data-view="side">
+                <div class="thumb" aria-hidden="true">⟷</div>
+                <div class="vtext"><b>Side view</b><span>Photo of the object's right-hand side</span></div>
+                <div class="vbtns">
+                  <label class="btn small">Add<input type="file" accept="image/*" hidden data-view-input="side"></label>
+                  <button class="btn small ghost hidden" data-view-flip="side" title="Use if the shape comes out back to front">Flip</button>
+                  <button class="btn small ghost hidden" data-view-remove="side" aria-label="Remove side view">✕</button>
+                </div>
+              </div>
+              <div class="view-slot" data-view="top">
+                <div class="thumb" aria-hidden="true">⤓</div>
+                <div class="vtext"><b>Top view</b><span>Photo from above, front of the object at the bottom</span></div>
+                <div class="vbtns">
+                  <label class="btn small">Add<input type="file" accept="image/*" hidden data-view-input="top"></label>
+                  <button class="btn small ghost hidden" data-view-flip="top" title="Use if the shape comes out back to front">Flip</button>
+                  <button class="btn small ghost hidden" data-view-remove="top" aria-label="Remove top view">✕</button>
+                </div>
+              </div>
+            </div>
           </div>
 
           <h3>Colours</h3>

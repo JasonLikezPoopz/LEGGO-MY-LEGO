@@ -3,13 +3,13 @@
 A web app that turns a photo into a brick model, with a parts list and building instructions.
 
 1. **Photo**: take a picture with the camera, upload one, drop or paste an image, or try the built-in sample.
-2. **Select**: draw around the object (lasso), drag a box, or use the whole photo. *Remove plain background* takes out a fairly even background inside your selection.
+2. **Select**: **tap the object** and an on-device AI model (MediaPipe's interactive segmenter) finds its outline. You can tap more parts to add them, switch to *Remove* to take parts away, and *Undo* a step. Lasso, Box and Whole photo are still there as manual options. *Remove plain background* takes out a fairly even background inside your selection.
 3. **Design**: pick a type of build.
    - **Pixel portrait**: a flat mosaic. You set the width × height in studs and choose plates, smooth tiles or round 1×1 plates. You can also set the background colour (or leave it empty), the number of colours, dithering, and brightness, contrast and saturation.
-   - **3D sculpture**: the object's outline becomes the front of a model built in layers. Depth is guessed by "inflating" the outline into a rounded shape, or by extruding it to a set thickness. Bricks you can't see inside the model can be any colour, and there is an optional base plate. The builder adds bridging bricks so the model holds together, and it warns you about any part that would still be loose.
+   - **3D sculpture**: optionally add a **side** and/or **top** photo of the same object. The app then carves the real shape out of the outlines in every photo (a "visual hull"), and colours each face from the photo that looks at it. With only a side photo you can choose rounded cross-sections, which suit round objects. Without extra photos, the object's outline becomes the front of a model built in layers. Depth is guessed by "inflating" the outline into a rounded shape, or by extruding it to a set thickness. Bricks you can't see inside the model can be any colour, and there is an optional base plate. The builder adds bridging bricks so the model holds together, and it warns you about any part that would still be loose.
 4. **Build**: get a parts list (with BrickLink part and colour numbers) that you can download as CSV or as a BrickLink wanted-list XML. You also get step-by-step instructions: 16×16 sections for mosaics and one layer per step for sculptures. *Print / save PDF* puts the full instruction booklet on paper or in a PDF.
 
-Everything runs in the browser and photos are never uploaded. There is no build step. Three.js is in `vendor/`.
+Everything runs in the browser and photos are never uploaded, including the AI selection. There is no build step. Three.js and MediaPipe are in `vendor/`. The smart-select model and runtime (about 20 MB) download only the first time you use tap-to-select, and are then kept for offline use.
 
 ## Run it
 
@@ -46,6 +46,7 @@ After changing any app files, bump `VERSION` in `sw.js` so installed copies pick
 | `js/model3d.js` | 3D builder: inflation, voxels, brick layers, connectivity repair |
 | `js/render2d.js` | Mosaic and layer-plan drawings |
 | `js/viewer3d.js` | Three.js brick viewer |
+| `js/smartselect.js` | Tap-to-select with the MediaPipe interactive segmenter |
 | `sw.js`, `manifest.webmanifest`, `icons/` | Home Screen install and offline support |
 
 Not affiliated with or endorsed by the LEGO Group. Colours and part numbers follow BrickLink naming. Not every part comes in every colour.

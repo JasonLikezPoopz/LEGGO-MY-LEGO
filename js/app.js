@@ -1,5 +1,6 @@
 import { PALETTE, WHITE_ID } from './colors.js';
-import { toWorkingCanvas, polygonMask, rectMask, removeBackground, maskBounds } from './imaging.js';
+import { toWorkingCanvas, polygonMask, rectMask, removeBackground, maskBounds, cleanMask } from './imaging.js';
+import { segmentAt, loadSmartSelect } from './smartselect.js';
 import { buildMosaic } from './mosaic.js';
 import { build3D } from './model3d.js';
 import { partName, partId } from './parts.js';
@@ -14,7 +15,13 @@ const state = {
   baseMask: null,     // mask from the lasso / box
   mask: null,         // final mask (after optional background removal)
   bounds: null,
-  tool: 'lasso',
+  tool: 'tap',
+  tapMode: 'add',
+  taps: [],           // tap markers [{x, y, add}]
+  history: [],        // previous base masks, for undo
+  editing: 'front',   // which photo the select step is working on
+  front: null,        // stashed front selection while editing another view
+  views: { side: null, top: null },
   mode: 'mosaic',
   allowed: new Set(PALETTE.map(c => c.id)),
   model: null,
@@ -25,6 +32,7 @@ const state = {
 /* ---------------- navigation ---------------- */
 const order = ['photo', 'select', 'design', 'build'];
 function go(name) {
+  if (state.editing !== 'front' && name !== 'select') restoreFront();
   $$('.step').forEach(s => s.classList.toggle('active', s.id === `step-${name}`));
   $$('.stepper button').forEach(b => b.classList.toggle('active', b.dataset.goto === name));
   const idx = order.indexOf(name);
@@ -98,23 +106,110 @@ window.addEventListener('paste', e => {
   if (f && $('#step-photo').classList.contains('active')) loadFile(f);
 });
 
-function loadFile(file) {
+function loadFile(file, onLoad = setPhoto) {
   const url = URL.createObjectURL(file);
   const img = new Image();
-  img.onload = () => { setPhoto(toWorkingCanvas(img)); URL.revokeObjectURL(url); };
+  img.onload = () => { onLoad(toWorkingCanvas(img)); URL.revokeObjectURL(url); };
   img.onerror = () => { $('#photoErr').textContent = 'That file could not be read as an image.'; };
   img.src = url;
 }
 
 function setPhoto(canvas) {
-  state.photo = canvas;
-  state.baseMask = null; state.mask = null; state.bounds = null;
-  lasso = []; boxSel = null;
-  $('#bgRemove').checked = false; $('#bgTolWrap').classList.add('hidden');
-  setTool('lasso');
+  state.views = { side: null, top: null };
+  renderViewSlots();
+  startSelection(canvas);
   $$('.stepper button').forEach(b => { if (b.dataset.goto !== 'photo') b.disabled = true; });
   go('select');
 }
+
+function startSelection(canvas) {
+  state.photo = canvas;
+  state.baseMask = null; state.mask = null; state.bounds = null;
+  state.taps = []; state.history = [];
+  lasso = []; boxSel = null;
+  $('#bgRemove').checked = false; $('#bgTolWrap').classList.add('hidden');
+  setStatus('');
+  setTool('tap');
+  updateSelButtons();
+  // start loading the model in the background so the first tap is quick
+  loadSmartSelect().catch(() => {});
+}
+
+/* ---------------- extra angles for 3D ---------------- */
+const VIEW_LABEL = { side: 'side view', top: 'top view' };
+function beginViewEdit(view, canvas) {
+  state.front = { photo: state.photo, baseMask: state.baseMask, mask: state.mask, bounds: state.bounds, bg: $('#bgRemove').checked };
+  state.editing = view;
+  startSelection(canvas);
+  $('#selTitle').textContent = `Select the object — ${VIEW_LABEL[view]}`;
+  $('#btnSelBack').textContent = 'Cancel';
+  $('#btnToDesign').textContent = `Use this ${VIEW_LABEL[view]} →`;
+  go('select');
+}
+function restoreFront() {
+  const f = state.front;
+  state.editing = 'front';
+  state.front = null;
+  if (f) {
+    state.photo = f.photo; state.baseMask = f.baseMask; state.mask = f.mask; state.bounds = f.bounds;
+    $('#bgRemove').checked = f.bg; $('#bgTolWrap').classList.toggle('hidden', !f.bg);
+  }
+  state.taps = []; state.history = []; lasso = []; boxSel = null;
+  $('#selTitle').textContent = 'What should be built?';
+  $('#btnSelBack').textContent = '← New photo';
+  $('#btnToDesign').textContent = 'Continue →';
+  updateSelButtons();
+}
+function finishViewEdit() {
+  const view = state.editing;
+  const prev = state.views[view];
+  state.views[view] = { canvas: state.photo, mask: state.mask, bounds: state.bounds, flip: prev ? prev.flip : false };
+  restoreFront();
+  renderViewSlots();
+  go('design');
+}
+function renderViewSlots() {
+  for (const view of ['side', 'top']) {
+    const slot = document.querySelector(`.view-slot[data-view="${view}"]`);
+    const v = state.views[view];
+    slot.classList.toggle('has', !!v);
+    slot.querySelector(`[data-view-flip="${view}"]`).classList.toggle('hidden', !v);
+    slot.querySelector(`[data-view-remove="${view}"]`).classList.toggle('hidden', !v);
+    slot.querySelector('label.btn').firstChild.textContent = v ? 'Change' : 'Add';
+    const thumb = slot.querySelector('.thumb');
+    thumb.style.backgroundImage = v ? `url(${cutoutThumb(v)})` : '';
+  }
+  const any = !!(state.views.side || state.views.top);
+  $('#viewsNote').classList.toggle('hidden', !any);
+  $('#depthControls').classList.toggle('hidden', any);
+  $('#roundHullWrap').classList.toggle('hidden', !state.views.side || !!state.views.top);
+}
+function cutoutThumb(v) {
+  const b = v.bounds, c = document.createElement('canvas');
+  const s = 96 / Math.max(b.w, b.h);
+  c.width = Math.max(1, Math.round(b.w * s)); c.height = Math.max(1, Math.round(b.h * s));
+  const t = document.createElement('canvas');
+  t.width = b.w; t.height = b.h;
+  const tctx = t.getContext('2d');
+  const id = v.canvas.getContext('2d').getImageData(b.x, b.y, b.w, b.h);
+  for (let y = 0; y < b.h; y++) for (let x = 0; x < b.w; x++) if (!v.mask[(y + b.y) * v.canvas.width + x + b.x]) id.data[(y * b.w + x) * 4 + 3] = 0;
+  tctx.putImageData(id, 0, 0);
+  c.getContext('2d').drawImage(t, 0, 0, c.width, c.height);
+  return c.toDataURL();
+}
+$$('[data-view-input]').forEach(inp => (inp.onchange = e => {
+  const f = e.target.files[0];
+  e.target.value = '';
+  if (f) loadFile(f, canvas => beginViewEdit(inp.dataset.viewInput, canvas));
+}));
+$$('[data-view-flip]').forEach(b => (b.onclick = () => {
+  const v = state.views[b.dataset.viewFlip];
+  if (v) { v.flip = !v.flip; b.classList.toggle('on', v.flip); scheduleBuild(0); }
+}));
+$$('[data-view-remove]').forEach(b => (b.onclick = () => {
+  state.views[b.dataset.viewRemove] = null;
+  renderViewSlots(); scheduleBuild(0);
+}));
 
 /* ---------------- step 2: select ---------------- */
 const selCanvas = $('#selCanvas');
@@ -124,10 +219,70 @@ let lasso = [], boxSel = null, drawing = false;
 function setTool(t) {
   state.tool = t;
   $$('[data-tool]').forEach(b => b.classList.toggle('on', b.dataset.tool === t));
+  $('#tapMode').classList.toggle('hidden', t !== 'tap');
   if (t === 'all' && state.photo) {
-    lasso = []; boxSel = null;
+    lasso = []; boxSel = null; state.taps = [];
     commitMask(rectMask(state.photo.width, state.photo.height, 0, 0, state.photo.width, state.photo.height));
   }
+  drawSelection();
+}
+$$('[data-tapmode]').forEach(b => (b.onclick = () => {
+  state.tapMode = b.dataset.tapmode;
+  $$('[data-tapmode]').forEach(x => x.classList.toggle('on', x === b));
+}));
+
+function setStatus(text, kind = '') {
+  const el = $('#selStatus');
+  el.textContent = text;
+  el.className = 'status' + (kind ? ' ' + kind : '');
+}
+
+let tapBusy = false;
+async function handleTap(x, y) {
+  if (tapBusy) return;
+  tapBusy = true;
+  const add = state.tapMode === 'add' || !state.baseMask;
+  $('#stage').classList.add('working');
+  setStatus('Finding the object…', 'busy-dot');
+  try {
+    const t0 = performance.now();
+    const firstLoad = setTimeout(() => setStatus('Loading smart select (first time only)…', 'busy-dot'), 600);
+    let m = await segmentAt(state.photo, x, y);
+    clearTimeout(firstLoad);
+    const { width: w, height: h } = state.photo;
+    m = keepComponentAt(m, w, h, x, y);
+    let next;
+    if (!state.baseMask) next = m;
+    else {
+      next = state.baseMask.slice();
+      for (let i = 0; i < next.length; i++) next[i] = add ? (next[i] | m[i]) : (next[i] & (m[i] ^ 1));
+    }
+    if (!maskBounds(next, w, h)) throw new Error('nothing found there');
+    state.taps.push({ x, y, add });
+    commitMask(next);
+    setStatus(add ? 'Tap more parts to add them, or switch to Remove.' : 'Removed.');
+    console.debug('segment ms', Math.round(performance.now() - t0));
+  } catch (err) {
+    console.error(err);
+    setStatus(/nothing found/.test(err.message) ? 'Nothing found there — try tapping the middle of the object.' :
+      'Smart select is not available on this device. Use Lasso or Box instead.', 'error');
+  }
+  $('#stage').classList.remove('working');
+  tapBusy = false;
+}
+
+// keep the part of the mask connected to the tapped pixel (or the largest part)
+function keepComponentAt(m, w, h, x, y) {
+  const s = Math.round(y) * w + Math.round(x);
+  if (!m[s]) return cleanMask(m, w, h);
+  const out = new Uint8Array(w * h), q = new Int32Array(w * h);
+  let qh = 0, qt = 0; q[qt++] = s; out[s] = 1;
+  while (qh < qt) {
+    const i = q[qh++], px = i % w;
+    const nb = [px > 0 ? i - 1 : -1, px < w - 1 ? i + 1 : -1, i - w, i + w];
+    for (const j of nb) if (j >= 0 && j < m.length && m[j] && !out[j]) { out[j] = 1; q[qt++] = j; }
+  }
+  return out;
 }
 $$('[data-tool]').forEach(b => (b.onclick = () => setTool(b.dataset.tool)));
 
@@ -135,14 +290,14 @@ function canvasPoint(e) {
   const r = selCanvas.getBoundingClientRect();
   return [(e.clientX - r.left) * (selCanvas.width / r.width), (e.clientY - r.top) * (selCanvas.height / r.height)];
 }
+let tapStart = null;
 selCanvas.addEventListener('pointerdown', e => {
   if (!state.photo || state.tool === 'all') return;
+  if (state.tool === 'tap') { tapStart = [e.clientX, e.clientY, canvasPoint(e)]; return; }
   selCanvas.setPointerCapture(e.pointerId);
   drawing = true;
   const p = canvasPoint(e);
   if (state.tool === 'lasso') lasso = [p]; else boxSel = [p, p];
-  state.baseMask = null; state.mask = null;
-  updateSelButtons();
   drawSelection();
 });
 selCanvas.addEventListener('pointermove', e => {
@@ -154,10 +309,16 @@ selCanvas.addEventListener('pointermove', e => {
   } else boxSel[1] = p;
   drawSelection();
 });
-const endDraw = () => {
+const endDraw = e => {
+  if (state.tool === 'tap') {
+    if (tapStart && e.type === 'pointerup' && Math.hypot(e.clientX - tapStart[0], e.clientY - tapStart[1]) < 12) handleTap(...tapStart[2]);
+    tapStart = null;
+    return;
+  }
   if (!drawing) return;
   drawing = false;
   const { width: w, height: h } = state.photo;
+  state.taps = [];
   if (state.tool === 'lasso' && lasso.length > 4) commitMask(polygonMask(w, h, lasso));
   else if (state.tool === 'box' && boxSel && Math.abs(boxSel[1][0] - boxSel[0][0]) > 4 && Math.abs(boxSel[1][1] - boxSel[0][1]) > 4)
     commitMask(rectMask(w, h, boxSel[0][0], boxSel[0][1], boxSel[1][0], boxSel[1][1]));
@@ -167,6 +328,8 @@ selCanvas.addEventListener('pointerup', endDraw);
 selCanvas.addEventListener('pointercancel', endDraw);
 
 function commitMask(m) {
+  if (state.baseMask) state.history.push({ mask: state.baseMask, taps: state.taps.length });
+  if (state.history.length > 20) state.history.shift();
   state.baseMask = m;
   applyBackgroundRemoval();
 }
@@ -184,11 +347,27 @@ function applyBackgroundRemoval() {
 $('#bgRemove').onchange = () => { $('#bgTolWrap').classList.toggle('hidden', !$('#bgRemove').checked); applyBackgroundRemoval(); };
 let tolTimer;
 $('#bgTol').oninput = () => { clearTimeout(tolTimer); tolTimer = setTimeout(applyBackgroundRemoval, 120); };
-$('#btnResetSel').onclick = () => { lasso = []; boxSel = null; state.baseMask = state.mask = state.bounds = null; setTool(state.tool === 'all' ? 'lasso' : state.tool); updateSelButtons(); drawSelection(); };
-$('#btnToDesign').onclick = () => go('design');
+$('#btnResetSel').onclick = () => {
+  lasso = []; boxSel = null; state.taps = []; state.history = [];
+  state.baseMask = state.mask = state.bounds = null;
+  setStatus('');
+  setTool(state.tool === 'all' ? 'tap' : state.tool); updateSelButtons(); drawSelection();
+};
+$('#btnUndoSel').onclick = () => {
+  const prev = state.history.pop();
+  if (!prev) return;
+  state.baseMask = prev.mask;
+  state.taps.length = Math.min(state.taps.length, prev.taps);
+  lasso = []; boxSel = null;
+  applyBackgroundRemoval();
+};
+$('#btnToDesign').onclick = () => (state.editing === 'front' ? go('design') : finishViewEdit());
+$('#btnSelBack').onclick = () => { if (state.editing === 'front') go('photo'); else { restoreFront(); go('design'); } };
 
 function updateSelButtons() {
   const ok = !!state.bounds;
+  $('#btnUndoSel').disabled = !state.history.length;
+  if (state.editing !== 'front') { $('#btnToDesign').disabled = !ok; return; }
   $('#btnToDesign').disabled = !ok;
   $$('.stepper button').forEach(b => { if (b.dataset.goto === 'design' || b.dataset.goto === 'build') b.disabled = !ok || b.disabled; });
 }
@@ -227,12 +406,22 @@ function drawSelection() {
   if (boxSel && drawing) {
     sctx.strokeRect(boxSel[0][0], boxSel[0][1], boxSel[1][0] - boxSel[0][0], boxSel[1][1] - boxSel[0][1]);
   }
+  const r = Math.max(9, img.width / 55);
+  for (const t of state.taps) {
+    sctx.fillStyle = t.add ? '#1f9d55' : '#d01012';
+    sctx.strokeStyle = '#fff'; sctx.lineWidth = r * 0.25;
+    sctx.beginPath(); sctx.arc(t.x, t.y, r, 0, Math.PI * 2); sctx.fill(); sctx.stroke();
+    sctx.beginPath();
+    sctx.moveTo(t.x - r * 0.5, t.y); sctx.lineTo(t.x + r * 0.5, t.y);
+    if (t.add) { sctx.moveTo(t.x, t.y - r * 0.5); sctx.lineTo(t.x, t.y + r * 0.5); }
+    sctx.stroke();
+  }
   if (!state.mask && !drawing && !lasso.length) {
     sctx.fillStyle = 'rgba(0,0,0,.45)';
     const fs = Math.max(16, img.width / 26);
     sctx.font = `600 ${fs}px system-ui, sans-serif`;
     sctx.textAlign = 'center';
-    const msg = state.tool === 'box' ? 'Drag a box around the object' : 'Draw around the object';
+    const msg = state.tool === 'box' ? 'Drag a box around the object' : state.tool === 'tap' ? 'Tap the object you want to build' : 'Draw around the object';
     const tw = sctx.measureText(msg).width;
     sctx.fillRect(img.width / 2 - tw / 2 - fs, img.height - fs * 2.6, tw + fs * 2, fs * 1.8);
     sctx.fillStyle = '#fff';
@@ -301,7 +490,7 @@ function syncOutputs() {
   $('#tThickWrap').classList.toggle('hidden', !flat);
 }
 $$('#step-design input, #step-design select').forEach(el => {
-  if (['mWidth', 'mHeight', 'mLock'].includes(el.id)) return;
+  if (['mWidth', 'mHeight', 'mLock'].includes(el.id) || el.type === 'file') return;
   el.addEventListener('input', () => { syncOutputs(); scheduleBuild(); });
 });
 syncOutputs();
@@ -315,7 +504,7 @@ function previewMax() {
 
 let buildTimer = null;
 function scheduleBuild(delay = 250) {
-  if (!state.bounds) return;
+  if (!state.bounds || state.editing !== 'front') return;
   clearTimeout(buildTimer);
   $('#busy').classList.remove('hidden');
   buildTimer = setTimeout(() => requestAnimationFrame(runBuild), delay);
@@ -338,6 +527,7 @@ function readOpts() {
 }
 
 async function runBuild() {
+  if (!state.bounds || state.editing !== 'front') { $('#busy').classList.add('hidden'); return; }
   const common = readOpts();
   const t0 = performance.now();
   try {
@@ -358,6 +548,7 @@ async function runBuild() {
         width: +$('#tWidth').value, style: $('#tStyle').value, depth: +$('#tDepth').value,
         thickness: +$('#tThick').value, interior: $('#tInterior').value, base: $('#tBase').checked,
         baseColor: PALETTE.findIndex(c => c.name === 'Dark Bluish Gray'),
+        side: state.views.side, top: state.views.top, roundHull: $('#tRoundHull').checked,
       };
       state.model = build3D(state.photo, state.mask, state.bounds, opts);
       const v = await getViewer('main');
