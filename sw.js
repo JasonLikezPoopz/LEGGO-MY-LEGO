@@ -1,11 +1,11 @@
 // Offline support: cache the app shell, serve it cache-first and refresh it
 // in the background. The smart-select model is cached the first time it is
 // used (not pre-downloaded). Bump VERSION when files change to force a clean update.
-const VERSION = 'leggo-v5';
+const VERSION = 'leggo-v6';
 const FILES = [
   './', 'index.html', 'manifest.webmanifest', 'css/style.css',
   'js/app.js', 'js/colors.js', 'js/imaging.js', 'js/model3d.js', 'js/mosaic.js',
-  'js/parts.js', 'js/render2d.js', 'js/sample.js', 'js/smartselect.js', 'js/viewer3d.js',
+  'js/parts.js', 'js/render2d.js', 'js/sample.js', 'js/smartselect.js', 'js/minecraft.js', 'js/viewer3d.js',
   'vendor/three.module.min.js', 'vendor/OrbitControls.js', 'vendor/BufferGeometryUtils.js',
   'icons/apple-touch-icon.png', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/favicon-32.png',
 ];

@@ -17,7 +17,8 @@ export function build3D(canvas, mask, bounds, opts) {
   const W = opts.width;
   const smooth = opts.smooth ?? 1;
   // layer height: standard bricks, or plates for 3x finer vertical detail
-  const LH = opts.fine ? PLATE_H : BRICK_H;
+  // (Minecraft blocks are cubes: one layer = one block)
+  const LH = opts.blocks ? 1 : opts.fine ? PLATE_H : BRICK_H;
   const H = Math.max(1, Math.round((bounds.h / bounds.w) * W / LH));
   const { present, colors } = viewToGrid({ canvas, mask, bounds }, W, H, LH, opts, smooth);
 
@@ -77,15 +78,19 @@ export function build3D(canvas, mask, bounds, opts) {
   // hidden interior voxels can use any colour
   const at = (l, z, x) => (l < 0 || l >= L || z < 0 || z >= D || x < 0 || x >= W ? -1 : vox[(l * D + z) * W + x]);
   const hiddenMask = new Uint8Array(vox.length);
-  if (opts.interior === 'gray') {
+  if (opts.interior === 'gray' || opts.interior === 'hollow') {
     const hidden = [];
     for (let l = 0; l < L; l++) for (let z = 0; z < D; z++) for (let x = 0; x < W; x++) {
       if (at(l, z, x) < 0) continue;
       if (at(l - 1, z, x) >= 0 && at(l + 1, z, x) >= 0 && at(l, z - 1, x) >= 0 && at(l, z + 1, x) >= 0 &&
           at(l, z, x - 1) >= 0 && at(l, z, x + 1) >= 0) hidden.push((l * D + z) * W + x);
     }
-    for (const i of hidden) { vox[i] = GRAY_ID; hiddenMask[i] = 1; }
+    if (opts.interior === 'hollow') for (const i of hidden) vox[i] = -1;
+    else for (const i of hidden) { vox[i] = GRAY_ID; hiddenMask[i] = 1; }
   }
+
+  // block builds (Minecraft) only need the voxels
+  if (opts.blocks) return { W, D, L, vox };
 
   const bricks = [];
   const steps = [];

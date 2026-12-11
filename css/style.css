@@ -278,3 +278,22 @@ button, .btn, .seg button, input, select, label { touch-action: manipulation; }
   #printArea .swatch { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   #printArea img { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 }
+
+/* ---- Minecraft mode ---- */
+body.mc .lego-only { display: none !important; }
+body:not(.mc) .mc-only { display: none !important; }
+.seg.material { margin-bottom: 10px; }
+body.mc .seg.material button.on { background: #5d8a3a; color: #fff; }
+#mcGroups { margin: 6px 0 8px; }
+#mcGroups button.off { opacity: .45; text-decoration: line-through; }
+#tab-cmds h3 { margin-top: 0; }
+#tab-cmds h4 { margin: 18px 0 6px; }
+.cmd-opts { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 12px; display: grid; gap: 8px; }
+.cmd-opts .row { gap: 8px; flex-wrap: wrap; }
+.cmd-opts input[type=number] { width: 72px; }
+.howto { margin: 4px 0 8px; padding-left: 20px; font-size: 14px; line-height: 1.5; }
+code { background: #eef0f3; padding: 1px 5px; border-radius: 4px; font-size: .92em; }
+textarea.cmd { width: 100%; box-sizing: border-box; font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; border: 1px solid var(--line); border-radius: 8px; padding: 8px; background: #1f2328; color: #d7f5c4; resize: vertical; }
+.cmd-part { margin: 8px 0 12px; }
+.cmd-part .cmd-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px; font-size: 14px; font-weight: 600; }
+.step-copy { margin-top: 10px; }

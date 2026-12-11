@@ -132,3 +132,48 @@ export function swatch(id, size = 18) {
   c.style.width = c.style.height = `${size}px`;
   return c;
 }
+
+/* ---------------- Minecraft blocks ---------------- */
+
+// Draw a grid of blocks. cells(i, j) -> colour id or -1, for i < gw, j < gh.
+// opts.state(i, j) -> 'done' | 'current' | 'hidden' | 'ghost' (default 'current')
+// opts.labels: Map colour -> number, drawn on 'current' cells when big enough.
+export function drawBlockGrid(canvas, gw, gh, cells, { maxPx = 640, state = null, labels = null, highlight = null } = {}) {
+  const { ctx, cell } = sizeCanvas(canvas, gw, gh, maxPx);
+  ctx.fillStyle = '#e6e9ed';
+  ctx.fillRect(0, 0, gw * cell, gh * cell);
+  if (cell >= 6) {
+    ctx.strokeStyle = 'rgba(0,0,0,0.06)'; ctx.lineWidth = 1;
+    for (let i = 0; i <= gw; i++) { ctx.beginPath(); ctx.moveTo(i * cell + 0.5, 0); ctx.lineTo(i * cell + 0.5, gh * cell); ctx.stroke(); }
+    for (let j = 0; j <= gh; j++) { ctx.beginPath(); ctx.moveTo(0, j * cell + 0.5); ctx.lineTo(gw * cell, j * cell + 0.5); ctx.stroke(); }
+  }
+  for (let j = 0; j < gh; j++) for (let i = 0; i < gw; i++) {
+    const c = cells(i, j);
+    if (c < 0) continue;
+    const st = state ? state(i, j) : 'current';
+    if (st === 'hidden') continue;
+    const x = i * cell, y = j * cell, hex = PALETTE[c].hex;
+    ctx.globalAlpha = st === 'ghost' ? 0.22 : st === 'done' ? 0.5 : 1;
+    ctx.fillStyle = hex;
+    ctx.fillRect(x, y, cell, cell);
+    if (cell >= 5) {
+      // pixel-block look: lighter top-left edge, darker bottom-right edge
+      const e = Math.max(1, Math.round(cell * 0.12));
+      ctx.fillStyle = shade(hex, 1.18); ctx.fillRect(x, y, cell, e); ctx.fillRect(x, y, e, cell);
+      ctx.fillStyle = shade(hex, 0.72); ctx.fillRect(x, y + cell - e, cell, e); ctx.fillRect(x + cell - e, y, e, cell);
+    }
+    if (labels && st === 'current' && cell >= 14) {
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = contrastInk(c);
+      ctx.font = `600 ${Math.round(Math.min(cell * 0.42, 14))}px system-ui, sans-serif`;
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(String(labels.get(c)), x + cell / 2, y + cell / 2 + 0.5);
+    }
+  }
+  ctx.globalAlpha = 1;
+  if (highlight) {
+    const [i0, j0, i1, j1] = highlight;
+    ctx.strokeStyle = '#e3000b'; ctx.lineWidth = 3;
+    ctx.strokeRect(i0 * cell + 1.5, j0 * cell + 1.5, (i1 - i0) * cell - 3, (j1 - j0) * cell - 3);
+  }
+}

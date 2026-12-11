@@ -9,6 +9,19 @@ A web app that turns a photo into a brick model, with a parts list and building 
    - **3D sculpture**: a **Smoothing** control (0–3) rounds off stair-steps, bumps and colour speckles without erasing thin parts. **Fine detail** builds with thin plates instead of bricks, which makes curves 3× smoother from top to bottom (it uses more pieces). A **back** photo colours the rear of the model; it is mirrored automatically to line up with the front, and the rear half of the sides takes its colours too. Optionally add a **side** and/or **top** photo of the same object. The app then carves the real shape out of the outlines in every photo (a "visual hull"), and colours each face from the photo that looks at it. With only a side photo you can choose rounded cross-sections, which suit round objects. Without extra photos, the object's outline becomes the front of a model built in layers. Depth is guessed by "inflating" the outline into a rounded shape, or by extruding it to a set thickness. Bricks you can't see inside the model can be any colour, and there is an optional base plate. The builder adds bridging bricks so the model holds together, and it warns you about any part that would still be loose.
 4. **Build**: get a parts list (with BrickLink part and colour numbers) that you can download as CSV or as a BrickLink wanted-list XML. You also get step-by-step instructions: 16×16 sections for mosaics and one layer per step for sculptures. *Print / save PDF* puts the full instruction booklet on paper or in a PDF.
 
+### Minecraft mode
+
+At the top of the Design step, switch from **LEGO bricks** to **Minecraft blocks**. Builds then use a palette of 69 blocks: concrete, wool, terracotta, planks, stone and more. You can turn each family of blocks on or off.
+
+- **Pixel portrait**: an upright wall facing south, or flat on the ground like map art.
+- **3D sculpture**: the same shape builder as for bricks, one block per layer, and hollow by default.
+
+The block list shows counts and stacks of 64. The instructions show the build in bands of rows, or one layer at a time from above. A **Commands** tab builds the model for you in a creative world with cheats on:
+
+- **One command block** (Java Edition 1.13+): paste the command and power the block. A stack of command-block minecarts runs every `/fill` and `/setblock`, then removes itself. Big builds are split into parts that each fit in one command block.
+- **Command list / `.mcfunction`**: the plain commands, for a datapack function or for chat. You can also copy just the commands for the current instruction step.
+- You choose where the build goes: an offset from the command block or player, or exact coordinates. You can also clear the space first.
+
 Everything runs in the browser and photos are never uploaded, including the AI selection. There is no build step. Three.js and MediaPipe are in `vendor/`. The smart-select model and runtime (about 20 MB) download only the first time you use tap-to-select, and are then kept for offline use.
 
 ## Run it
@@ -43,6 +56,7 @@ After changing any app files, bump `VERSION` in `sw.js` so installed copies pick
 | `js/colors.js` | Brick colour palette (Lab colour matching) |
 | `js/parts.js` | Part catalogue and greedy rectangle packing into plates and bricks |
 | `js/mosaic.js` | Pixel-portrait builder |
+| `js/minecraft.js` | Minecraft builds: block grids, block counts, `/fill` merging and one-command-block output |
 | `js/model3d.js` | 3D builder: inflation, voxels, brick layers, connectivity repair |
 | `js/render2d.js` | Mosaic and layer-plan drawings |
 | `js/viewer3d.js` | Three.js brick viewer |

@@ -113,12 +113,67 @@ export class BrickViewer {
     this.showStep(null);
   }
 
+  // Minecraft model: unit cubes, one instanced mesh per (step, block type).
+  setVoxels(model) {
+    if (this.group) this.scene.remove(this.group);
+    this.model = model;
+    this.group = new THREE.Group();
+    this.stepGroups = model.steps.map(() => new THREE.Group());
+    this.stepGroups.forEach(g => this.group.add(g));
+    if (!this.cube) {
+      this.cube = new THREE.BoxGeometry(1, 1, 1);
+      this.cube.translate(0.5, 0.5, 0.5);
+      this.blockTex = blockTexture();
+    }
+    const { W, D, L, vox } = model;
+    // which step does a voxel belong to?
+    const stepOf = (y, z) => model.steps.findIndex(s => y >= s.y0 && y < s.y1 && z >= s.z0 && z < s.z1);
+    const buckets = new Map();
+    const isSolid = (x, y, z) => x >= 0 && y >= 0 && z >= 0 && x < W && y < L && z < D && vox[(y * D + z) * W + x] >= 0;
+    for (let y = 0; y < L; y++) for (let z = 0; z < D; z++) for (let x = 0; x < W; x++) {
+      const c = vox[(y * D + z) * W + x];
+      if (c < 0) continue;
+      // skip fully hidden cubes
+      if (isSolid(x + 1, y, z) && isSolid(x - 1, y, z) && isSolid(x, y + 1, z) && isSolid(x, y - 1, z) && isSolid(x, y, z + 1) && isSolid(x, y, z - 1)) continue;
+      const s = stepOf(y, z);
+      const key = `${s}|${c}`;
+      if (!buckets.has(key)) buckets.set(key, { s, c, list: [] });
+      buckets.get(key).list.push([x, y, z]);
+    }
+    const m4 = new THREE.Matrix4();
+    for (const { s, c, list } of buckets.values()) {
+      const mesh = new THREE.InstancedMesh(this.cube, this.blockMaterial(c, false), list.length);
+      list.forEach(([x, y, z], i) => { m4.makeTranslation(x, y, z); mesh.setMatrixAt(i, m4); });
+      mesh.userData.color = c; mesh.userData.block = true;
+      if (s >= 0) this.stepGroups[s].add(mesh);
+    }
+    this.group.position.set(-W / 2, 0, -D / 2);
+    this.scene.add(this.group);
+    const r = Math.max(W, L, D);
+    this.controls.target.set(0, L / 2, 0);
+    this.camera.position.set(r * 0.9, L / 2 + r * 0.55, r * 1.9);
+    this.camera.near = r / 100; this.camera.far = r * 20;
+    this.camera.updateProjectionMatrix();
+    this.showStep(null);
+  }
+
+  blockMaterial(color, highlight) {
+    const key = `mc|${color}|${highlight ? 1 : 0}`;
+    if (this.matCache.has(key)) return this.matCache.get(key);
+    const m = new THREE.MeshStandardMaterial({
+      color: new THREE.Color(PALETTE[color].hex), map: this.blockTex, roughness: 0.9, metalness: 0,
+      emissive: highlight ? new THREE.Color(0x2a2a2a) : new THREE.Color(0),
+    });
+    this.matCache.set(key, m);
+    return m;
+  }
+
   // Show steps 0..step (null = everything); highlight the current step.
   showStep(step) {
     this.stepGroups.forEach((g, i) => {
       g.visible = step === null || i <= step;
       const hl = step !== null && i === step;
-      g.children.forEach(m => (m.material = this.material(m.userData.color, hl)));
+      g.children.forEach(m => (m.material = m.userData.block ? this.blockMaterial(m.userData.color, hl) : this.material(m.userData.color, hl)));
     });
     this.requestRender();
   }
@@ -127,4 +182,25 @@ export class BrickViewer {
     this.renderer.render(this.scene, this.camera);
     return this.renderer.domElement.toDataURL('image/png');
   }
+}
+
+// A 16x16 greyscale "pixel block" texture: speckles plus a darker rim,
+// tinted by each block's colour.
+function blockTexture() {
+  const c = document.createElement('canvas');
+  c.width = c.height = 16;
+  const g = c.getContext('2d');
+  let seed = 7;
+  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
+    let v = 225 + Math.floor(rnd() * 30);
+    if (x === 0 || y === 0 || x === 15 || y === 15) v -= 45;
+    g.fillStyle = `rgb(${v},${v},${v})`;
+    g.fillRect(x, y, 1, 1);
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.magFilter = THREE.NearestFilter;
+  t.minFilter = THREE.NearestFilter;
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
 }

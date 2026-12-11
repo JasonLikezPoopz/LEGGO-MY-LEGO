@@ -44,14 +44,94 @@ export const PALETTE = [
   { name: 'Dark Brown', hex: '#352100', bl: 120 },
 ];
 
+
+// Minecraft blocks (Java/Bedrock block ids) with their approximate average colour.
+export const MC_GROUPS = ['Concrete', 'Wool', 'Terracotta', 'Other'];
+PALETTE.push(
+  { name: 'White Concrete', hex: '#CFD5D6', mc: 'white_concrete', group: 'Concrete' },
+  { name: 'Orange Concrete', hex: '#E06101', mc: 'orange_concrete', group: 'Concrete' },
+  { name: 'Magenta Concrete', hex: '#A9309F', mc: 'magenta_concrete', group: 'Concrete' },
+  { name: 'Light Blue Concrete', hex: '#2489C7', mc: 'light_blue_concrete', group: 'Concrete' },
+  { name: 'Yellow Concrete', hex: '#F1AF15', mc: 'yellow_concrete', group: 'Concrete' },
+  { name: 'Lime Concrete', hex: '#5EA918', mc: 'lime_concrete', group: 'Concrete' },
+  { name: 'Pink Concrete', hex: '#D5658F', mc: 'pink_concrete', group: 'Concrete' },
+  { name: 'Gray Concrete', hex: '#373A3E', mc: 'gray_concrete', group: 'Concrete' },
+  { name: 'Light Gray Concrete', hex: '#7D7D73', mc: 'light_gray_concrete', group: 'Concrete' },
+  { name: 'Cyan Concrete', hex: '#157788', mc: 'cyan_concrete', group: 'Concrete' },
+  { name: 'Purple Concrete', hex: '#64209C', mc: 'purple_concrete', group: 'Concrete' },
+  { name: 'Blue Concrete', hex: '#2D2F8F', mc: 'blue_concrete', group: 'Concrete' },
+  { name: 'Brown Concrete', hex: '#603C20', mc: 'brown_concrete', group: 'Concrete' },
+  { name: 'Green Concrete', hex: '#495B24', mc: 'green_concrete', group: 'Concrete' },
+  { name: 'Red Concrete', hex: '#8E2121', mc: 'red_concrete', group: 'Concrete' },
+  { name: 'Black Concrete', hex: '#080A0F', mc: 'black_concrete', group: 'Concrete' },
+  { name: 'White Wool', hex: '#E9ECEC', mc: 'white_wool', group: 'Wool' },
+  { name: 'Orange Wool', hex: '#F07613', mc: 'orange_wool', group: 'Wool' },
+  { name: 'Magenta Wool', hex: '#BD44B3', mc: 'magenta_wool', group: 'Wool' },
+  { name: 'Light Blue Wool', hex: '#3AAFD9', mc: 'light_blue_wool', group: 'Wool' },
+  { name: 'Yellow Wool', hex: '#F8C627', mc: 'yellow_wool', group: 'Wool' },
+  { name: 'Lime Wool', hex: '#70B919', mc: 'lime_wool', group: 'Wool' },
+  { name: 'Pink Wool', hex: '#ED8DAC', mc: 'pink_wool', group: 'Wool' },
+  { name: 'Gray Wool', hex: '#3E4447', mc: 'gray_wool', group: 'Wool' },
+  { name: 'Light Gray Wool', hex: '#8E8E86', mc: 'light_gray_wool', group: 'Wool' },
+  { name: 'Cyan Wool', hex: '#158991', mc: 'cyan_wool', group: 'Wool' },
+  { name: 'Purple Wool', hex: '#792AAC', mc: 'purple_wool', group: 'Wool' },
+  { name: 'Blue Wool', hex: '#35399D', mc: 'blue_wool', group: 'Wool' },
+  { name: 'Brown Wool', hex: '#724728', mc: 'brown_wool', group: 'Wool' },
+  { name: 'Green Wool', hex: '#546D1B', mc: 'green_wool', group: 'Wool' },
+  { name: 'Red Wool', hex: '#A12722', mc: 'red_wool', group: 'Wool' },
+  { name: 'Black Wool', hex: '#141519', mc: 'black_wool', group: 'Wool' },
+  { name: 'White Terracotta', hex: '#D1B2A1', mc: 'white_terracotta', group: 'Terracotta' },
+  { name: 'Orange Terracotta', hex: '#A15325', mc: 'orange_terracotta', group: 'Terracotta' },
+  { name: 'Magenta Terracotta', hex: '#95576C', mc: 'magenta_terracotta', group: 'Terracotta' },
+  { name: 'Light Blue Terracotta', hex: '#706C8A', mc: 'light_blue_terracotta', group: 'Terracotta' },
+  { name: 'Yellow Terracotta', hex: '#BA8523', mc: 'yellow_terracotta', group: 'Terracotta' },
+  { name: 'Lime Terracotta', hex: '#677534', mc: 'lime_terracotta', group: 'Terracotta' },
+  { name: 'Pink Terracotta', hex: '#A14E4E', mc: 'pink_terracotta', group: 'Terracotta' },
+  { name: 'Gray Terracotta', hex: '#392A23', mc: 'gray_terracotta', group: 'Terracotta' },
+  { name: 'Light Gray Terracotta', hex: '#876A61', mc: 'light_gray_terracotta', group: 'Terracotta' },
+  { name: 'Cyan Terracotta', hex: '#575B5B', mc: 'cyan_terracotta', group: 'Terracotta' },
+  { name: 'Purple Terracotta', hex: '#764656', mc: 'purple_terracotta', group: 'Terracotta' },
+  { name: 'Blue Terracotta', hex: '#4A3B5B', mc: 'blue_terracotta', group: 'Terracotta' },
+  { name: 'Brown Terracotta', hex: '#4D3323', mc: 'brown_terracotta', group: 'Terracotta' },
+  { name: 'Green Terracotta', hex: '#4C532A', mc: 'green_terracotta', group: 'Terracotta' },
+  { name: 'Red Terracotta', hex: '#8F3D2E', mc: 'red_terracotta', group: 'Terracotta' },
+  { name: 'Black Terracotta', hex: '#251610', mc: 'black_terracotta', group: 'Terracotta' },
+  { name: 'Terracotta', hex: '#985E43', mc: 'terracotta', group: 'Other' },
+  { name: 'Stone', hex: '#7E7E7E', mc: 'stone', group: 'Other' },
+  { name: 'Smooth Stone', hex: '#9E9E9E', mc: 'smooth_stone', group: 'Other' },
+  { name: 'Polished Deepslate', hex: '#484849', mc: 'polished_deepslate', group: 'Other' },
+  { name: 'Oak Planks', hex: '#A2834F', mc: 'oak_planks', group: 'Other' },
+  { name: 'Spruce Planks', hex: '#735531', mc: 'spruce_planks', group: 'Other' },
+  { name: 'Birch Planks', hex: '#C0AF79', mc: 'birch_planks', group: 'Other' },
+  { name: 'Dark Oak Planks', hex: '#422B14', mc: 'dark_oak_planks', group: 'Other' },
+  { name: 'Sandstone', hex: '#D8CB9B', mc: 'sandstone', group: 'Other' },
+  { name: 'Bricks', hex: '#966153', mc: 'bricks', group: 'Other' },
+  { name: 'Block of Quartz', hex: '#ECE6DF', mc: 'quartz_block', group: 'Other' },
+  { name: 'Snow Block', hex: '#F9FEFE', mc: 'snow_block', group: 'Other' },
+  { name: 'Block of Gold', hex: '#F6D03D', mc: 'gold_block', group: 'Other' },
+  { name: 'Block of Iron', hex: '#DCDCDC', mc: 'iron_block', group: 'Other' },
+  { name: 'Block of Emerald', hex: '#2ACB57', mc: 'emerald_block', group: 'Other' },
+  { name: 'Block of Lapis Lazuli', hex: '#1F438C', mc: 'lapis_block', group: 'Other' },
+  { name: 'Block of Diamond', hex: '#62EDE4', mc: 'diamond_block', group: 'Other' },
+  { name: 'Block of Redstone', hex: '#AF1805', mc: 'redstone_block', group: 'Other' },
+  { name: 'Block of Coal', hex: '#101010', mc: 'coal_block', group: 'Other' },
+  { name: 'Prismarine', hex: '#63A08F', mc: 'prismarine', group: 'Other' },
+  { name: 'Dark Prismarine', hex: '#335B4B', mc: 'dark_prismarine', group: 'Other' },
+);
+
 PALETTE.forEach((c, i) => {
   c.id = i;
+  c.set = c.mc ? 'mc' : 'lego';
   c.rgb = hexToRgb(c.hex);
   c.lab = rgbToLab(...c.rgb);
 });
 
 export const GRAY_ID = PALETTE.findIndex(c => c.name === 'Light Bluish Gray');
 export const WHITE_ID = PALETTE.findIndex(c => c.name === 'White');
+export const LEGO_IDS = PALETTE.filter(c => c.set === 'lego').map(c => c.id);
+export const MC_IDS = PALETTE.filter(c => c.set === 'mc').map(c => c.id);
+export const MC_WHITE_ID = PALETTE.findIndex(c => c.mc === 'white_concrete');
+export const MC_STONE_ID = PALETTE.findIndex(c => c.mc === 'stone');
 
 export function hexToRgb(hex) {
   const n = parseInt(hex.slice(1), 16);

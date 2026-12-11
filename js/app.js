@@ -1,10 +1,11 @@
-import { PALETTE, WHITE_ID } from './colors.js';
+import { PALETTE, WHITE_ID, LEGO_IDS, MC_IDS, MC_WHITE_ID, MC_GROUPS } from './colors.js';
+import { buildMcMosaic, buildMc3D, buildCommands, oneCommandParts, stacks } from './minecraft.js';
 import { toWorkingCanvas, polygonMask, rectMask, removeBackground, maskBounds, cleanMask, analyseShape, shapeMask, rotateSelection, cleanEdgeColours, trimShadows } from './imaging.js';
 import { segmentAt, loadSmartSelect } from './smartselect.js';
 import { buildMosaic } from './mosaic.js';
 import { build3D } from './model3d.js';
 import { partName, partId } from './parts.js';
-import { drawMosaic, drawMosaicStep, drawLayerPlan, swatch } from './render2d.js';
+import { drawMosaic, drawMosaicStep, drawLayerPlan, drawBlockGrid, swatch } from './render2d.js';
 import { makeSample } from './sample.js';
 
 const $ = s => document.querySelector(s);
@@ -26,11 +27,20 @@ const state = {
   shapeAuto: true,    // shape not chosen by hand yet: may auto-switch for boxy objects
   build: null,        // { canvas, mask, bounds } handed to the builders (after tilt fix)
   mode: 'mosaic',
-  allowed: new Set(PALETTE.map(c => c.id)),
+  material: 'lego',   // lego | mc (Minecraft blocks)
+  // redstone blocks are off by default: they power any redstone next to them
+  allowedBy: { lego: new Set(LEGO_IDS), mc: new Set(MC_IDS.filter(id => PALETTE[id].mc !== 'redstone_block')) },
   model: null,
   step: 0,
   legend: new Map(),
 };
+// colours allowed for the current material
+Object.defineProperty(state, 'allowed', {
+  get() { return this.allowedBy[this.material]; },
+  set(v) { this.allowedBy[this.material] = v; },
+});
+const isMc = () => state.material === 'mc';
+const setIds = () => (isMc() ? MC_IDS : LEGO_IDS);
 
 /* ---------------- navigation ---------------- */
 const order = ['photo', 'select', 'design', 'build'];
@@ -479,15 +489,62 @@ PALETTE.forEach(c => {
   };
   chipBox.appendChild(b);
 });
-function syncChips() { [...chipBox.children].forEach((b, i) => b.classList.toggle('off', !state.allowed.has(i))); }
-$('#palAll').onclick = () => { PALETTE.forEach(c => state.allowed.add(c.id)); syncChips(); scheduleBuild(); };
-$('#palNone').onclick = () => { state.allowed = new Set([WHITE_ID, PALETTE.findIndex(c => c.name === 'Black')]); syncChips(); scheduleBuild(); };
+function syncChips() {
+  [...chipBox.children].forEach((b, i) => {
+    b.classList.toggle('hidden', PALETTE[i].set !== state.material);
+    b.classList.toggle('off', !state.allowed.has(i));
+  });
+  $$('#mcGroups button').forEach(b => {
+    const ids = MC_IDS.filter(id => PALETTE[id].group === b.dataset.group);
+    b.classList.toggle('off', !ids.some(id => state.allowed.has(id)));
+  });
+}
+$('#palAll').onclick = () => { setIds().forEach(id => state.allowed.add(id)); syncChips(); scheduleBuild(); };
+$('#palNone').onclick = () => {
+  state.allowed = isMc()
+    ? new Set([MC_WHITE_ID, PALETTE.findIndex(c => c.mc === 'black_concrete')])
+    : new Set([WHITE_ID, PALETTE.findIndex(c => c.name === 'Black')]);
+  syncChips(); scheduleBuild();
+};
+// Minecraft block families (concrete, wool, ...) on/off
+$('#mcGroups').innerHTML = MC_GROUPS.map(g => `<button data-group="${g}">${g}</button>`).join('');
+$$('#mcGroups button').forEach(b => (b.onclick = () => {
+  const ids = MC_IDS.filter(id => PALETTE[id].group === b.dataset.group);
+  if (ids.some(id => state.allowed.has(id))) {
+    const left = [...state.allowed].filter(id => !ids.includes(id));
+    if (left.length >= 2) ids.forEach(id => state.allowed.delete(id));
+  } else ids.forEach(id => state.allowed.add(id));
+  syncChips(); scheduleBuild();
+}));
 
 const bgSel = $('#mBg');
-bgSel.innerHTML = '<option value="-1">Leave empty (no pieces)</option>' + PALETTE.map(c => `<option value="${c.id}">${c.name}</option>`).join('');
-bgSel.value = String(WHITE_ID);
-$('#cMax').max = PALETTE.length;
-$('#cMax').value = PALETTE.length;
+const bgPref = { lego: String(WHITE_ID), mc: String(MC_WHITE_ID) };
+function fillBackground() {
+  bgSel.innerHTML = `<option value="-1">Leave empty (no ${isMc() ? 'blocks' : 'pieces'})</option>` + setIds().map(id => `<option value="${id}">${PALETTE[id].name}</option>`).join('');
+  bgSel.value = bgPref[state.material];
+}
+bgSel.addEventListener('change', () => { bgPref[state.material] = bgSel.value; });
+function fillMaxColours() {
+  $('#cMax').max = setIds().length;
+  $('#cMax').value = setIds().length;
+}
+fillBackground();
+fillMaxColours();
+syncChips();
+
+// LEGO bricks or Minecraft blocks
+$$('[data-material]').forEach(b => (b.onclick = () => setMaterial(b.dataset.material)));
+function setMaterial(mat) {
+  if (mat === state.material) return;
+  state.material = mat;
+  document.body.classList.toggle('mc', mat === 'mc');
+  $$('[data-material]').forEach(b => b.classList.toggle('on', b.dataset.material === mat));
+  $$('.unit').forEach(u => (u.textContent = mat === 'mc' ? 'blocks' : 'studs'));
+  $('#cmpModel').textContent = mat === 'mc' ? 'Blocks' : 'Bricks';
+  fillBackground(); fillMaxColours(); syncChips(); syncOutputs();
+  state.model = null;
+  scheduleBuild(0);
+}
 
 $$('[data-mode]').forEach(b => (b.onclick = () => setMode(b.dataset.mode)));
 function setMode(m) {
@@ -522,7 +579,7 @@ $$('#sizePresets button').forEach(b => (b.onclick = () => {
 const outputs = [['#tSmooth', '#tSmoothOut'], ['#tWidth', '#tWidthOut'], ['#tDepth', '#tDepthOut'], ['#tThick', '#tThickOut'], ['#aB', '#aBOut'], ['#aC', '#aCOut'], ['#aS', '#aSOut'], ['#cMax', '#cMaxOut']];
 function syncOutputs() {
   for (const [i, o] of outputs) $(o).textContent = $(i).value;
-  if (+$('#cMax').value >= PALETTE.length) $('#cMaxOut').textContent = 'All';
+  if (+$('#cMax').value >= setIds().length) $('#cMaxOut').textContent = 'All';
   const flat = $('#tStyle').value === 'flat';
   $('#tDepthWrap').classList.toggle('hidden', flat);
   $('#tThickWrap').classList.toggle('hidden', !flat);
@@ -561,7 +618,7 @@ function readOpts() {
   const max = +$('#cMax').value;
   return {
     allowed: [...state.allowed].sort((a, b) => a - b),
-    maxColors: max >= PALETTE.length ? 0 : max,
+    maxColors: max >= setIds().length ? 0 : max,
     brightness: +$('#aB').value, contrast: +$('#aC').value, saturation: +$('#aS').value,
   };
 }
@@ -571,7 +628,8 @@ async function runBuild() {
   const common = readOpts();
   const t0 = performance.now();
   try {
-    if (state.mode === 'mosaic') {
+    if (isMc()) await runMcBuild(common);
+    else if (state.mode === 'mosaic') {
       if (!buildRan) autoHeight('w');
       const opts = {
         ...common,
@@ -583,12 +641,7 @@ async function runBuild() {
       drawMosaic($('#mosaicCanvas'), state.model, { maxPx: previewMax() });
       $('#warn3d').classList.add('hidden');
     } else {
-      // boxy objects default to a flat box shape instead of a rounded one
-      if (state.shape === 'rect' && !styleTouched && $('#tStyle').value !== 'flat') {
-        $('#tStyle').value = 'flat';
-        $('#tThick').value = Math.max(1, Math.min(8, Math.round(+$('#tWidth').value / 4)));
-        syncOutputs();
-      }
+      autoFlat();
       const opts = {
         ...common,
         width: +$('#tWidth').value, style: $('#tStyle').value, depth: +$('#tDepth').value,
@@ -619,8 +672,55 @@ async function runBuild() {
 }
 let buildRan = false;
 
+// boxy objects default to a flat box shape instead of a rounded one
+function autoFlat() {
+  if (state.shape === 'rect' && !styleTouched && $('#tStyle').value !== 'flat') {
+    $('#tStyle').value = 'flat';
+    $('#tThick').value = Math.max(1, Math.min(8, Math.round(+$('#tWidth').value / 4)));
+    syncOutputs();
+  }
+}
+
+async function runMcBuild(common) {
+  const { canvas, mask, bounds } = state.build;
+  $('#warn3d').classList.add('hidden');
+  if (state.mode === 'mosaic') {
+    if (!buildRan) autoHeight('w');
+    state.model = buildMcMosaic(canvas, mask, bounds, {
+      ...common,
+      width: clampInt(+$('#mWidth').value, 4, 128), height: clampInt(+$('#mHeight').value, 4, 128),
+      fit: $('#mFit').value, background: +$('#mBg').value, dither: $('#cDither').checked,
+      section: +$('#mSection').value, orient: $('#mOrient').value,
+    });
+    const m = state.model;
+    drawBlockGrid($('#mosaicCanvas'), m.gw, m.gh, (i, j) => m.grid[j * m.gw + i], { maxPx: previewMax() });
+  } else {
+    autoFlat();
+    state.model = buildMc3D(canvas, mask, bounds, {
+      ...common,
+      width: +$('#tWidth').value, style: $('#tStyle').value, depth: +$('#tDepth').value,
+      thickness: +$('#tThick').value, interior: $('#tMcInterior').value,
+      side: state.views.side, top: state.views.top, back: state.views.back, roundHull: $('#tRoundHull').checked,
+      smooth: +$('#tSmooth').value, fine: false,
+    });
+    const v = await getViewer('main');
+    v.setVoxels(state.model);
+  }
+}
+
+function mcSize(m) {
+  if (m.orient === 'wall') return `${m.W}×${m.L} blocks (wall)`;
+  if (m.orient === 'floor') return `${m.W}×${m.D} blocks (floor)`;
+  return `${m.W}×${m.D} blocks, ${m.L} tall`;
+}
+
 function renderStats() {
   const m = state.model;
+  if (m.type === 'mc') {
+    $('#stats').textContent = `${mcSize(m)} · ${m.total.toLocaleString()} blocks · ${m.bom.length} block types · ${m.steps.length} steps`;
+    $('#cmpToggle').classList.remove('hidden');
+    return;
+  }
   const pieces = m.bom.reduce((s, e) => s + e.qty, 0);
   const colors = new Set(m.bom.map(e => e.color)).size;
   const size = m.type === 'mosaic' ? `${m.w}×${m.h} studs` : `${m.W}×${m.D} studs, ${m.L} ${m.layerH < 1 ? 'plates' : 'bricks'} tall`;
@@ -659,7 +759,9 @@ function setTab(t) {
   $$('[data-tab]').forEach(b => b.classList.toggle('on', b.dataset.tab === t));
   $('#tab-parts').classList.toggle('hidden', t !== 'parts');
   $('#tab-steps').classList.toggle('hidden', t !== 'steps');
+  $('#tab-cmds').classList.toggle('hidden', t !== 'cmds');
   if (t === 'steps') renderStep();
+  if (t === 'cmds') renderCommands();
 }
 
 function partLabel(e) { return partName(e.kind, e.w, e.l); }
@@ -673,14 +775,19 @@ function enterBuild() {
   renderParts();
   $('#stepSlider').max = m.steps.length - 1;
   state.step = Math.min(state.step, m.steps.length - 1);
-  $('#ovCanvas').classList.toggle('hidden', m.type !== 'mosaic');
-  $('#ov3d').classList.toggle('hidden', m.type !== '3d');
+  const mc3d = m.type === 'mc' && m.orient === '3d';
+  $('#ovCanvas').classList.toggle('hidden', m.type === '3d' || mc3d);
+  $('#ov3d').classList.toggle('hidden', !(m.type === '3d' || mc3d));
   if (m.type === '3d') getViewer('ov').then(v => { v.setModel(m); renderStep(); });
+  if (mc3d) getViewer('ov').then(v => { v.setVoxels(m); renderStep(); });
+  if (m.type !== 'mc' && !$('#tab-cmds').classList.contains('hidden')) setTab('parts');
+  if (!$('#tab-cmds').classList.contains('hidden')) renderCommands();
   if (!$('#tab-steps').classList.contains('hidden')) renderStep();
 }
 
 function renderParts() {
   const m = state.model;
+  if (m.type === 'mc') return renderMcParts(m);
   const total = m.bom.reduce((s, e) => s + e.qty, 0);
   const colors = new Set(m.bom.map(e => e.color)).size;
   const cards = [
@@ -711,6 +818,27 @@ function renderParts() {
   t.appendChild(tb);
 }
 
+function renderMcParts(m) {
+  const cards = [
+    [mcSize(m).replace(/ blocks.*/, ''), m.orient === '3d' ? `W × D blocks, ${m.L} tall` : `blocks (${m.orient})`],
+    [m.total.toLocaleString(), 'blocks'],
+    [stacks(m.total), 'stacks of 64'],
+    [m.bom.length, 'block types'],
+    [m.steps.length, 'steps'],
+  ];
+  $('#partsSummary').innerHTML = cards.map(([b, s]) => `<div class="card"><b>${b}</b><span>${s}</span></div>`).join('');
+  const t = $('#partsTable');
+  t.innerHTML = '<thead><tr><th>#</th><th>Block</th><th>Block id</th><th class="qty">Count</th><th class="qty">Stacks</th></tr></thead>';
+  const tb = document.createElement('tbody');
+  for (const e of m.bom) {
+    const tr = document.createElement('tr');
+    tr.innerHTML = `<td><span class="legend-num">${state.legend.get(e.color)}</span></td><td><span class="cname"></span></td><td><code>minecraft:${PALETTE[e.color].mc}</code></td><td class="qty">${e.qty}</td><td class="qty">${stacks(e.qty)}</td>`;
+    tr.querySelector('.cname').append(swatch(e.color), document.createTextNode(PALETTE[e.color].name));
+    tb.appendChild(tr);
+  }
+  t.appendChild(tb);
+}
+
 function stepPieces(step) {
   const map = new Map();
   for (const p of state.model.steps[step].pieces) {
@@ -730,6 +858,7 @@ function renderStep() {
   $('#stepNum').textContent = `Step ${s + 1} / ${m.steps.length}`;
   $('#stepTitle').textContent = st.title;
   const detailMax = Math.min(520, $('.detail').clientWidth - 28 || 520);
+  if (m.type === 'mc') return renderMcStep(m, s, st, detailMax);
   if (m.type === 'mosaic') {
     $('#overviewTitle').textContent = 'Where this section goes';
     drawMosaic($('#ovCanvas'), m, { step: s, maxPx: Math.min(520, $('.overview').clientWidth - 28 || 520) });
@@ -753,6 +882,65 @@ function renderStep() {
     ul.appendChild(li);
   }
 }
+// draw a Minecraft step: 3D layer plan, or a band of the pixel art
+function drawMcStep(canvas, m, s, maxPx) {
+  const st = m.steps[s];
+  if (m.orient === '3d') {
+    const y = st.y0;
+    const at = (yy, i, j) => (yy < 0 ? -1 : m.vox[(yy * m.D + j) * m.W + i]);
+    drawBlockGrid(canvas, m.W, m.D, (i, j) => (at(y, i, j) >= 0 ? at(y, i, j) : at(y - 1, i, j)), {
+      maxPx, labels: state.legend, state: (i, j) => (at(y, i, j) >= 0 ? 'current' : 'ghost'),
+    });
+  } else {
+    const r0 = m.orient === 'wall' ? m.gh - st.y1 : st.z0;
+    const rows = m.orient === 'wall' ? st.y1 - st.y0 : st.z1 - st.z0;
+    drawBlockGrid(canvas, m.gw, rows, (i, j) => m.grid[(r0 + j) * m.gw + i], { maxPx, labels: state.legend });
+  }
+}
+// overview of a pixel-art build with the current band highlighted
+function drawMcOverview(canvas, m, s, maxPx) {
+  const st = s === null ? null : m.steps[s];
+  let r0 = 0, r1 = m.gh;
+  if (st) { r0 = m.orient === 'wall' ? m.gh - st.y1 : st.z0; r1 = m.orient === 'wall' ? m.gh - st.y0 : st.z1; }
+  const wall = m.orient === 'wall';
+  drawBlockGrid(canvas, m.gw, m.gh, (i, j) => m.grid[j * m.gw + i], {
+    maxPx,
+    state: st ? (i, j) => (j >= r0 && j < r1 ? 'current' : (wall ? j >= r1 : j < r0) ? 'done' : 'hidden') : null,
+    highlight: st ? [0, r0, m.gw, r1] : null,
+  });
+}
+
+function stepCommands(s) {
+  return buildCommands(state.model, readOrigin(), { region: state.model.steps[s] });
+}
+
+function renderMcStep(m, s, st, detailMax) {
+  if (m.orient === '3d') {
+    $('#overviewTitle').textContent = 'Model so far (drag to rotate)';
+    if (ovViewer) ovViewer.showStep(s);
+    $('#stepHint').textContent = `Layer ${st.y0 + 1} of ${m.L}, seen from above with the front (south) at the bottom. Faded blocks are the layer underneath. Numbers match the block list.`;
+  } else {
+    $('#overviewTitle').textContent = 'Where these rows go';
+    drawMcOverview($('#ovCanvas'), m, s, Math.min(520, $('.overview').clientWidth - 28 || 520));
+    $('#stepHint').textContent = m.orient === 'wall'
+      ? 'Build these rows on top of the previous ones, left to right as you face the picture. Numbers match the block list.'
+      : 'Lay these rows on the ground; the top of the picture is north. Numbers match the block list.';
+  }
+  drawMcStep($('#stepCanvas'), m, s, detailMax);
+  const ul = $('#stepParts');
+  ul.innerHTML = '';
+  for (const e of st.bom) {
+    const li = document.createElement('li');
+    li.innerHTML = `<span class="q">${e.qty}×</span><span class="legend-num">${state.legend.get(e.color)}</span>`;
+    li.append(swatch(e.color), document.createTextNode(` ${PALETTE[e.color].name}${e.qty >= 64 ? ` (${stacks(e.qty)})` : ''}`));
+    ul.appendChild(li);
+  }
+}
+$('#btnStepCmds').onclick = async () => {
+  const n = stepCommands(state.step);
+  await copyText(n.join('\n'), $('#btnStepCmds'));
+};
+
 $('#stepSlider').oninput = e => { state.step = +e.target.value; renderStep(); };
 $('#stepPrev').onclick = () => { state.step = Math.max(0, state.step - 1); renderStep(); };
 $('#stepNext').onclick = () => { state.step = Math.min(state.model.steps.length - 1, state.step + 1); renderStep(); };
@@ -784,6 +972,12 @@ async function download(name, text, type) {
 }
 $('#btnCsv').onclick = () => {
   const m = state.model;
+  if (m.type === 'mc') {
+    const rows = [['Number', 'Block', 'Block id', 'Count', 'Stacks']];
+    for (const e of m.bom) rows.push([state.legend.get(e.color), PALETTE[e.color].name, 'minecraft:' + PALETTE[e.color].mc, e.qty, stacks(e.qty)]);
+    download('block-list.csv', rows.map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n'), 'text/csv');
+    return;
+  }
   const rows = [['Number', 'Colour', 'Part', 'BrickLink part', 'BrickLink colour', 'Quantity']];
   if (m.type === 'mosaic') rows.push(['', 'any', m.base.label, m.base.bl, '', m.base.count]);
   for (const e of m.bom) rows.push([state.legend.get(e.color), PALETTE[e.color].name, partLabel(e), partId(e.kind, e.w, e.l), PALETTE[e.color].bl, e.qty]);
@@ -802,6 +996,7 @@ $('#btnPrint').onclick = async () => {
   area.innerHTML = '<p>Preparing…</p>';
   const tmp = document.createElement('canvas');
   const parts = [];
+  if (m.type === 'mc') return printMc(m, area);
   parts.push(`<h1>${m.type === 'mosaic' ? 'Brick mosaic' : 'Brick sculpture'} — building instructions</h1>`);
   parts.push(`<p>${$('#stats').textContent}</p>`);
   // overview image
@@ -823,9 +1018,89 @@ $('#btnPrint').onclick = async () => {
   window.print();
 };
 
+async function printMc(m, area) {
+  const parts = [`<h1>Minecraft ${m.orient === '3d' ? 'build' : 'pixel art'} — building instructions</h1>`, `<p>${$('#stats').textContent}</p>`];
+  const tmp = document.createElement('canvas');
+  if (m.orient === '3d') { if (ovViewer) { ovViewer.showStep(null); parts.push(`<img src="${ovViewer.snapshot()}" style="max-width:100%;max-height:420px">`); } }
+  else { drawMcOverview(tmp, m, null, 700); parts.push(`<img src="${tmp.toDataURL()}" style="max-width:100%;max-height:420px">`); }
+  parts.push('<h2>Blocks</h2>' + $('#partsTable').outerHTML);
+  parts.push('<p>Tip: in creative mode with cheats on, the app\'s Commands tab can build all of this with one command block.</p>');
+  for (let s = 0; s < m.steps.length; s++) {
+    let left;
+    if (m.orient === '3d') { ovViewer.showStep(s); left = ovViewer.snapshot(); }
+    else { drawMcOverview(tmp, m, s, 360); left = tmp.toDataURL(); }
+    const det = document.createElement('canvas');
+    drawMcStep(det, m, s, 360);
+    const list = m.steps[s].bom.map(e => `<li><b>${e.qty}×</b> #${state.legend.get(e.color)} <span class="swatch" style="width:12px;height:12px;background:${PALETTE[e.color].hex}"></span> ${PALETTE[e.color].name}</li>`).join('');
+    parts.push(`<div class="pstep"><div><h3>Step ${s + 1}: ${m.steps[s].title}</h3><img src="${left}"></div><div><img src="${det.toDataURL()}"><ul>${list}</ul></div></div>`);
+  }
+  if (ovViewer && m.orient === '3d') ovViewer.showStep(state.step);
+  area.innerHTML = parts.join('\n');
+  await Promise.all([...area.querySelectorAll('img')].map(i => i.decode().catch(() => {})));
+  window.print();
+}
+
+/* ---------------- Minecraft commands ---------------- */
+function readOrigin() {
+  const mode = $('#cmdOrigin').value;
+  const n = id => Math.round(+$(id).value || 0);
+  return { mode, x: n('#cmdX'), y: n('#cmdY'), z: n('#cmdZ') };
+}
+async function copyText(text, btn) {
+  try { await navigator.clipboard.writeText(text); }
+  catch {
+    const ta = document.createElement('textarea');
+    ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+    document.body.appendChild(ta); ta.select();
+    try { document.execCommand('copy'); } catch { /* ignore */ }
+    ta.remove();
+  }
+  if (btn) { const t = btn.textContent; btn.textContent = 'Copied ✓'; setTimeout(() => (btn.textContent = t), 1400); }
+}
+function renderCommands() {
+  const m = state.model;
+  if (!m || m.type !== 'mc') return;
+  const origin = readOrigin();
+  const rel = origin.mode === 'relative';
+  $('#cmdXl').textContent = rel ? 'X offset' : 'X';
+  $('#cmdYl').textContent = rel ? 'Y offset' : 'Y';
+  $('#cmdZl').textContent = rel ? 'Z offset' : 'Z';
+  const clear = $('#cmdClear').checked;
+  const parts = oneCommandParts(m, origin, { clear });
+  $('#cmdPartsNote').textContent = (parts.length > 1
+    ? `This build needs ${parts.length} command blocks' worth of commands. Run part 1, then place a new command block in the same spot for part 2, and so on.${parts.length > 8 ? ' (That is a lot: fewer colours, dithering off or a smaller size cut it down, or use the .mcfunction file below.)' : ''}`
+    : 'The whole build fits in one command.')
+    + (rel ? ` The build starts ${origin.x} east, ${origin.y} up and ${origin.z} south of the command block.` : '');
+  const box = $('#cmdParts');
+  box.innerHTML = '';
+  parts.forEach((cmd, i) => {
+    const d = document.createElement('div');
+    d.className = 'cmd-part';
+    // many parts: copy buttons only (thousands of characters each would bog down a phone)
+    const compact = parts.length > 3;
+    d.innerHTML = `<div class="cmd-head"><span>${parts.length > 1 ? `Part ${i + 1} of ${parts.length}` : 'Command block command'} · ${cmd.length.toLocaleString()} characters</span><button class="btn small primary">Copy</button></div>${compact ? '' : '<textarea class="cmd" readonly rows="4" spellcheck="false"></textarea>'}`;
+    if (!compact) d.querySelector('textarea').value = cmd;
+    d.querySelector('button').onclick = e => copyText(cmd, e.currentTarget);
+    box.appendChild(d);
+  });
+  const all = buildCommands(m, origin, { clear });
+  $('#cmdAll').value = all.join('\n');
+  $('#cmdStats').textContent = `${all.length.toLocaleString()} commands for ${m.total.toLocaleString()} blocks.` + (rel ? ' In chat, coordinates are relative to where you stand; type / in front of each command.' : '');
+}
+['#cmdOrigin', '#cmdX', '#cmdY', '#cmdZ', '#cmdClear'].forEach(id => $(id).addEventListener('input', renderCommands));
+$('#cmdOrigin').addEventListener('change', () => {
+  const rel = $('#cmdOrigin').value === 'relative';
+  [['#cmdX', rel ? 2 : 0], ['#cmdY', rel ? 0 : 64], ['#cmdZ', 0]].forEach(([id, v]) => ($(id).value = v));
+  renderCommands();
+});
+$('#btnCopyAll').onclick = e => copyText($('#cmdAll').value, e.currentTarget);
+$('#btnFunc').onclick = () => download('build.mcfunction', $('#cmdAll').value + '\n', 'text/plain');
+
 window.addEventListener('resize', () => {
-  if ($('#step-design').classList.contains('active') && state.model?.type === 'mosaic')
-    drawMosaic($('#mosaicCanvas'), state.model, { maxPx: previewMax() });
+  if (!$('#step-design').classList.contains('active') || !state.model) return;
+  const m = state.model;
+  if (m.type === 'mosaic') drawMosaic($('#mosaicCanvas'), m, { maxPx: previewMax() });
+  if (m.type === 'mc' && m.orient !== '3d') drawBlockGrid($('#mosaicCanvas'), m.gw, m.gh, (i, j) => m.grid[j * m.gw + i], { maxPx: previewMax() });
 });
 
 // swipe on the step drawing to move between steps

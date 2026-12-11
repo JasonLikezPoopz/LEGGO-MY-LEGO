@@ -100,13 +100,17 @@
     <section id="step-design" class="step">
       <div class="design">
         <aside class="panel">
+          <div class="seg wide material" role="radiogroup" aria-label="Build with">
+            <button data-material="lego" class="on">🧱 LEGO bricks</button>
+            <button data-material="mc">⛏ Minecraft blocks</button>
+          </div>
           <div class="seg wide" role="radiogroup" aria-label="Build type">
             <button data-mode="mosaic" class="on">Pixel portrait</button>
             <button data-mode="3d">3D sculpture</button>
           </div>
 
           <div data-for="mosaic">
-            <h3>Size (studs)</h3>
+            <h3>Size (<span class="unit">studs</span>)</h3>
             <div class="row">
               <label class="num">Width <input type="number" id="mWidth" min="4" max="128" value="32"></label>
               <span class="x">×</span>
@@ -119,21 +123,24 @@
             <label class="field">Framing
               <select id="mFit"><option value="contain">Fit whole object</option><option value="cover">Fill the frame (crop)</option></select>
             </label>
-            <label class="field">Pieces
+            <label class="field mc-only">Build it
+              <select id="mOrient"><option value="wall">Upright, as a wall (facing south)</option><option value="floor">Flat on the ground (map art)</option></select>
+            </label>
+            <label class="field lego-only">Pieces
               <select id="mKind"><option value="plate">Plates (studs on top)</option><option value="tile">Tiles (smooth)</option><option value="round">Round 1×1 plates</option></select>
             </label>
-            <label class="check"><input type="checkbox" id="mOptimize" checked> Combine into bigger pieces</label>
+            <label class="check lego-only"><input type="checkbox" id="mOptimize" checked> Combine into bigger pieces</label>
             <label class="field">Background
               <select id="mBg"></select>
             </label>
             <label class="field">Instruction section size
-              <select id="mSection"><option value="8">8×8 studs</option><option value="16" selected>16×16 studs</option></select>
+              <select id="mSection"><option value="8">8 rows</option><option value="16" selected>16 rows</option></select>
             </label>
           </div>
 
           <div data-for="3d" class="hidden">
             <h3>Size</h3>
-            <label class="range block">Width <output id="tWidthOut">20</output> studs
+            <label class="range block">Width <output id="tWidthOut">20</output> <span class="unit">studs</span>
               <input type="range" id="tWidth" min="6" max="48" value="20"></label>
             <div class="note hidden" id="viewsNote">Shape comes from your extra photos.
               <label class="check" id="roundHullWrap"><input type="checkbox" id="tRoundHull" checked> Rounded (best for round objects)</label>
@@ -144,16 +151,19 @@
             </label>
             <label class="range block" id="tDepthWrap">Roundness <output id="tDepthOut">0.8</output>
               <input type="range" id="tDepth" min="0.2" max="1.5" step="0.1" value="0.8"></label>
-            <label class="range block hidden" id="tThickWrap">Thickness <output id="tThickOut">2</output> studs
+            <label class="range block hidden" id="tThickWrap">Thickness <output id="tThickOut">2</output> <span class="unit">studs</span>
               <input type="range" id="tThick" min="1" max="8" value="2"></label>
             </div>
             <label class="range block">Smoothing <output id="tSmoothOut">1</output>
               <input type="range" id="tSmooth" min="0" max="3" value="1"></label>
-            <label class="check"><input type="checkbox" id="tFine"> Fine detail: build with thin plates (3× smoother curves, more pieces)</label>
-            <label class="field">Hidden inside bricks
+            <label class="check lego-only"><input type="checkbox" id="tFine"> Fine detail: build with thin plates (3× smoother curves, more pieces)</label>
+            <label class="field mc-only">Inside of the build
+              <select id="tMcInterior"><option value="hollow">Hollow (far fewer blocks)</option><option value="match">Solid</option></select>
+            </label>
+            <label class="field lego-only">Hidden inside bricks
               <select id="tInterior"><option value="gray">Any colour (fewer, bigger bricks)</option><option value="match">Match outside colour</option></select>
             </label>
-            <label class="check"><input type="checkbox" id="tBase" checked> Add a base plate</label>
+            <label class="check lego-only"><input type="checkbox" id="tBase" checked> Add a base plate</label>
 
             <h3>Extra angles <span class="opt">optional</span></h3>
             <p class="fine">One photo only shows the front. Add a back photo for the rear colours, and a side and/or top photo to get the real 3D shape instead of a guess.</p>
@@ -197,6 +207,7 @@
           <label class="range block">Saturation <output id="aSOut">0</output><input type="range" id="aS" min="-80" max="80" value="0"></label>
           <details>
             <summary>Available colours</summary>
+            <div class="chips mc-only" id="mcGroups"></div>
             <div class="palette" id="paletteChips"></div>
             <div class="row"><button class="btn small ghost" id="palAll">All</button><button class="btn small ghost" id="palNone">None</button></div>
           </details>
@@ -205,7 +216,7 @@
         <div class="preview">
           <div class="preview-head">
             <div class="stats" id="stats">—</div>
-            <div class="seg small hidden" id="cmpToggle"><button data-cmp="model" class="on">Bricks</button><button data-cmp="photo">Photo</button></div>
+            <div class="seg small hidden" id="cmpToggle"><button data-cmp="model" class="on" id="cmpModel">Bricks</button><button data-cmp="photo">Photo</button></div>
           </div>
           <div class="preview-body" id="previewBody">
             <canvas id="mosaicCanvas"></canvas>
@@ -227,17 +238,19 @@
       <div class="tabs" role="tablist">
         <button data-tab="parts" class="on">Parts list</button>
         <button data-tab="steps">Instructions</button>
+        <button data-tab="cmds" class="mc-only">Commands</button>
       </div>
 
       <div class="tab" id="tab-parts">
         <div class="summary" id="partsSummary"></div>
         <div class="actions">
           <button class="btn" id="btnCsv">Download CSV</button>
-          <button class="btn" id="btnXml">BrickLink wanted list (XML)</button>
+          <button class="btn lego-only" id="btnXml">BrickLink wanted list (XML)</button>
           <button class="btn primary" id="btnPrint">Print / save PDF</button>
         </div>
         <div class="table-wrap"><table class="parts" id="partsTable"></table></div>
-        <p class="fine">Colour names and part numbers follow BrickLink conventions. Not every part exists in every colour — check availability before ordering.</p>
+        <p class="fine mc-only">Block ids are Java Edition names (1.13 and newer). A stack is 64 blocks. In creative mode the <b>Commands</b> tab can build the whole thing for you.</p>
+        <p class="fine lego-only">Colour names and part numbers follow BrickLink conventions. Not every part exists in every colour — check availability before ordering.</p>
       </div>
 
       <div class="tab hidden" id="tab-steps">
@@ -261,9 +274,44 @@
             <p class="fine" id="stepHint"></p>
             <p class="fine swipe-hint">Tip: swipe left or right on the plan to change steps.</p>
             <ul class="steplist" id="stepParts"></ul>
+            <button class="btn small mc-only step-copy" id="btnStepCmds">Copy commands for this step</button>
           </div>
         </div>
       </div>
+      <div class="tab hidden" id="tab-cmds">
+        <h3>Build it instantly with commands</h3>
+        <p class="fine">Works in a creative world with cheats on (Java Edition 1.13+). The build goes to the <b>east</b> (+X) and <b>south</b> (+Z) of the starting point, with its front facing south.</p>
+        <div class="cmd-opts">
+          <label class="field">Start point
+            <select id="cmdOrigin"><option value="relative">Next to the command block / player</option><option value="absolute">Exact coordinates</option></select>
+          </label>
+          <div class="row">
+            <label class="num"><span id="cmdXl">X offset</span> <input type="number" id="cmdX" value="2"></label>
+            <label class="num"><span id="cmdYl">Y offset</span> <input type="number" id="cmdY" value="0"></label>
+            <label class="num"><span id="cmdZl">Z offset</span> <input type="number" id="cmdZ" value="0"></label>
+          </div>
+          <label class="check"><input type="checkbox" id="cmdClear"> Clear the space first (replaces anything there with air)</label>
+        </div>
+
+        <h4>Option 1 — one command block <span class="opt">fastest</span></h4>
+        <ol class="howto">
+          <li>In chat type <code>/give @p command_block</code> and place the command block on the ground.</li>
+          <li>Open it, paste the command below, click <b>Done</b>.</li>
+          <li>Power it with a button or lever. The build appears and the helper blocks remove themselves.</li>
+        </ol>
+        <p class="fine" id="cmdPartsNote"></p>
+        <div id="cmdParts"></div>
+
+        <h4>Option 2 — command list</h4>
+        <p class="fine">Every block as <code>/fill</code> and <code>/setblock</code> commands. Paste into a datapack function (<code>.mcfunction</code>) and run <code>/function</code>, or into chat one at a time. Also works on Bedrock Edition with the exact-coordinates start point (some block names differ there).</p>
+        <div class="actions">
+          <button class="btn" id="btnCopyAll">Copy all commands</button>
+          <button class="btn" id="btnFunc">Download .mcfunction</button>
+        </div>
+        <textarea class="cmd" id="cmdAll" readonly rows="8" spellcheck="false"></textarea>
+        <p class="fine" id="cmdStats"></p>
+      </div>
+
       <div class="actions end">
         <button class="btn ghost" data-goto="design">← Back to design</button>
       </div>
