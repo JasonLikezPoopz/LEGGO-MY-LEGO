@@ -238,18 +238,19 @@
       <div class="tabs" role="tablist">
         <button data-tab="parts" class="on">Parts list</button>
         <button data-tab="steps">Instructions</button>
-        <button data-tab="cmds" class="mc-only">Commands</button>
+        <button data-tab="cmds" class="mc-only">WorldEdit &amp; commands</button>
       </div>
 
       <div class="tab" id="tab-parts">
         <div class="summary" id="partsSummary"></div>
         <div class="actions">
           <button class="btn" id="btnCsv">Download CSV</button>
+          <button class="btn primary mc-only" id="btnSchem">WorldEdit schematic (.schem)</button>
           <button class="btn lego-only" id="btnXml">BrickLink wanted list (XML)</button>
           <button class="btn primary" id="btnPrint">Print / save PDF</button>
         </div>
         <div class="table-wrap"><table class="parts" id="partsTable"></table></div>
-        <p class="fine mc-only">Block ids are Java Edition names (1.13 and newer). A stack is 64 blocks. In creative mode the <b>Commands</b> tab can build the whole thing for you.</p>
+        <p class="fine mc-only">Block ids are Java Edition names (1.13 and newer). A stack is 64 blocks. Use <b>WorldEdit schematic</b> to paste the whole build in one go, or see the <b>WorldEdit &amp; commands</b> tab.</p>
         <p class="fine lego-only">Colour names and part numbers follow BrickLink conventions. Not every part exists in every colour — check availability before ordering.</p>
       </div>
 
@@ -279,7 +280,23 @@
         </div>
       </div>
       <div class="tab hidden" id="tab-cmds">
-        <h3>Build it instantly with commands</h3>
+        <h3>WorldEdit schematic <span class="opt">Java Edition (PC)</span></h3>
+        <div class="actions">
+          <button class="btn primary" id="btnSchem2">Download schematic (.schem)</button>
+        </div>
+        <ol class="howto">
+          <li>Put the file in WorldEdit's schematics folder:
+            <ul>
+              <li>Single player (Fabric / Forge): <code>.minecraft/config/worldedit/schematics/</code></li>
+              <li>Server (Paper / Spigot): <code>plugins/WorldEdit/schematics/</code></li>
+            </ul>
+          </li>
+          <li>In game, type <code id="schemLoad">//schem load leggo-build</code></li>
+          <li>Stand where you want it and type <code>//paste -a</code>. The <code>-a</code> keeps the ground and anything else around it, instead of pasting the empty space as air.</li>
+        </ol>
+        <p class="fine">The build's corner lands 1 block east and 1 block south of your feet, with its front facing south. Before pasting you can turn it with <code>//rotate 90</code> (or 180, 270), and use <code>//undo</code> if it lands in the wrong place. Needs WorldEdit 7 (Minecraft 1.13 or newer).</p>
+
+        <h3>No mods? Build it with commands</h3>
         <p class="fine">Works in a creative world with cheats on (Java Edition 1.13+). The build goes to the <b>east</b> (+X) and <b>south</b> (+Z) of the starting point, with its front facing south.</p>
         <div class="cmd-opts">
           <label class="field">Start point

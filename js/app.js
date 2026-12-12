@@ -1,5 +1,5 @@
 import { PALETTE, WHITE_ID, LEGO_IDS, MC_IDS, MC_WHITE_ID, MC_GROUPS } from './colors.js';
-import { buildMcMosaic, buildMc3D, buildCommands, oneCommandParts, stacks } from './minecraft.js';
+import { buildMcMosaic, buildMc3D, buildCommands, oneCommandParts, stacks, schematicFile } from './minecraft.js';
 import { toWorkingCanvas, polygonMask, rectMask, removeBackground, maskBounds, cleanMask, analyseShape, shapeMask, rotateSelection, cleanEdgeColours, trimShadows } from './imaging.js';
 import { segmentAt, loadSmartSelect } from './smartselect.js';
 import { buildMosaic } from './mosaic.js';
@@ -1060,6 +1060,7 @@ async function copyText(text, btn) {
 function renderCommands() {
   const m = state.model;
   if (!m || m.type !== 'mc') return;
+  $('#schemLoad').textContent = `//schem load ${m.orient === '3d' ? 'leggo-sculpture' : 'leggo-pixel-art'}`;
   const origin = readOrigin();
   const rel = origin.mode === 'relative';
   $('#cmdXl').textContent = rel ? 'X offset' : 'X';
@@ -1094,6 +1095,15 @@ $('#cmdOrigin').addEventListener('change', () => {
   renderCommands();
 });
 $('#btnCopyAll').onclick = e => copyText($('#cmdAll').value, e.currentTarget);
+async function downloadSchematic() {
+  const m = state.model;
+  if (!m || m.type !== 'mc') return;
+  const name = m.orient === '3d' ? 'leggo-sculpture' : 'leggo-pixel-art';
+  const blob = await schematicFile(m);
+  download(`${name}.schem`, blob, 'application/octet-stream');
+}
+$('#btnSchem').onclick = downloadSchematic;
+$('#btnSchem2').onclick = downloadSchematic;
 $('#btnFunc').onclick = () => download('build.mcfunction', $('#cmdAll').value + '\n', 'text/plain');
 
 window.addEventListener('resize', () => {

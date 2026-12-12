@@ -16,6 +16,8 @@ At the top of the Design step, switch from **LEGO bricks** to **Minecraft blocks
 - **Pixel portrait**: an upright wall facing south, or flat on the ground like map art.
 - **3D sculpture**: the same shape builder as for bricks, one block per layer, and hollow by default.
 
+**WorldEdit schematic**: download a `.schem` file (Sponge schematic v2, readable by WorldEdit 7 on Java Edition 1.13+). Put it in `.minecraft/config/worldedit/schematics/` (or `plugins/WorldEdit/schematics/` on a server), then run `//schem load <name>` and `//paste -a`.
+
 The block list shows counts and stacks of 64. The instructions show the build in bands of rows, or one layer at a time from above. A **Commands** tab builds the model for you in a creative world with cheats on:
 
 - **One command block** (Java Edition 1.13+): paste the command and power the block. A stack of command-block minecarts runs every `/fill` and `/setblock`, then removes itself. Big builds are split into parts that each fit in one command block.
@@ -56,7 +58,7 @@ After changing any app files, bump `VERSION` in `sw.js` so installed copies pick
 | `js/colors.js` | Brick colour palette (Lab colour matching) |
 | `js/parts.js` | Part catalogue and greedy rectangle packing into plates and bricks |
 | `js/mosaic.js` | Pixel-portrait builder |
-| `js/minecraft.js` | Minecraft builds: block grids, block counts, `/fill` merging and one-command-block output |
+| `js/minecraft.js` | Minecraft builds: block grids, block counts, `.schem` export, `/fill` merging and one-command-block output |
 | `js/model3d.js` | 3D builder: inflation, voxels, brick layers, connectivity repair |
 | `js/render2d.js` | Mosaic and layer-plan drawings |
 | `js/viewer3d.js` | Three.js brick viewer |

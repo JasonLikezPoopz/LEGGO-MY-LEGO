@@ -191,3 +191,74 @@ export function oneCommandParts(m, origin, { clear = false } = {}) {
   if (cur.length) parts.push(wrap(cur.concat(tail)));
   return parts;
 }
+
+/* ---------------- WorldEdit schematic (.schem) ---------------- */
+
+// Sponge Schematic v2, the format WorldEdit 7 (Java Edition 1.13+) reads with
+// //schem load. Uncompressed NBT bytes; see schematicFile() for the gzip.
+// Empty cells are air: paste with //paste -a to keep what is already there.
+// offset: where the build's north-west-bottom corner lands relative to the
+// player when pasting (WorldEdit's WEOffset).
+const DATA_VERSION = 2730; // Minecraft 1.17.1; WorldEdit upgrades it to newer versions
+
+export function buildSchematic(m, { offset = [1, 0, 1] } = {}) {
+  const { W, L, D, vox } = m;
+  const palette = new Map();
+  const idx = c => {
+    const name = c < 0 ? 'minecraft:air' : 'minecraft:' + PALETTE[c].mc;
+    if (!palette.has(name)) palette.set(name, palette.size);
+    return palette.get(name);
+  };
+  // block order: x fastest, then z, then y (same as our voxel grid)
+  const data = [];
+  for (let y = 0; y < L; y++) for (let z = 0; z < D; z++) for (let x = 0; x < W; x++) {
+    let v = idx(vox[(y * D + z) * W + x]);
+    while (v > 0x7f) { data.push((v & 0x7f) | 0x80); v >>>= 7; } // varint
+    data.push(v);
+  }
+  const w = new NbtWriter();
+  w.compound('Schematic', () => {
+    w.int('Version', 2);
+    w.int('DataVersion', DATA_VERSION);
+    w.short('Width', W); w.short('Height', L); w.short('Length', D);
+    w.intArray('Offset', [0, 0, 0]);
+    w.compound('Metadata', () => {
+      w.int('WEOffsetX', offset[0]); w.int('WEOffsetY', offset[1]); w.int('WEOffsetZ', offset[2]);
+      w.string('Name', 'Leggo My Lego build');
+    });
+    w.int('PaletteMax', palette.size);
+    w.compound('Palette', () => { for (const [name, i] of palette) w.int(name, i); });
+    w.byteArray('BlockData', data);
+  });
+  return w.bytes();
+}
+
+// gzip-compressed .schem file contents (a Blob)
+export async function schematicFile(m, opts) {
+  const raw = new Blob([buildSchematic(m, opts)]);
+  const gz = raw.stream().pipeThrough(new CompressionStream('gzip'));
+  return new Response(gz).blob();
+}
+
+class NbtWriter {
+  constructor() { this.buf = new Uint8Array(1 << 16); this.n = 0; }
+  ensure(k) {
+    if (this.n + k <= this.buf.length) return;
+    let size = this.buf.length * 2;
+    while (size < this.n + k) size *= 2;
+    const b = new Uint8Array(size); b.set(this.buf.subarray(0, this.n)); this.buf = b;
+  }
+  u8(v) { this.ensure(1); this.buf[this.n++] = v & 0xff; }
+  u16(v) { this.u8(v >> 8); this.u8(v); }
+  i32(v) { this.u8(v >>> 24); this.u8(v >>> 16); this.u8(v >>> 8); this.u8(v); }
+  str(s) { const b = new TextEncoder().encode(s); this.u16(b.length); this.raw(b); }
+  raw(b) { this.ensure(b.length); this.buf.set(b, this.n); this.n += b.length; }
+  head(type, name) { this.u8(type); this.str(name); }
+  int(name, v) { this.head(3, name); this.i32(v); }
+  short(name, v) { this.head(2, name); this.u16(v); }
+  string(name, s) { this.head(8, name); this.str(s); }
+  intArray(name, a) { this.head(11, name); this.i32(a.length); a.forEach(v => this.i32(v)); }
+  byteArray(name, a) { this.head(7, name); this.i32(a.length); this.raw(Uint8Array.from(a)); }
+  compound(name, body) { this.head(10, name); body(); this.u8(0); }
+  bytes() { return this.buf.slice(0, this.n); }
+}
